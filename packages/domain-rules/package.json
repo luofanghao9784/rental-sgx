@@ -1,0 +1,42 @@
+{
+  "name": "@sgx/domain-rules",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./leasing-rules": {
+      "types": "./src/leasing-rules.ts",
+      "default": "./src/leasing-rules.ts"
+    },
+    "./overdue-fee": {
+      "types": "./src/overdue-fee.ts",
+      "default": "./src/overdue-fee.ts"
+    },
+    "./masked-placeholder": {
+      "types": "./src/masked-placeholder.ts",
+      "default": "./src/masked-placeholder.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "decimal.js": "^10.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  }
+}

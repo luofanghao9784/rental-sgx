@@ -1,0 +1,10 @@
+{
+  // 从源码解析本包，`pnpm typecheck` 不需要先构建。
+  // tsconfig.build.json 不设 paths，仍然对着 dist 产出。
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": "."
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}

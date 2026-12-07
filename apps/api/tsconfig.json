@@ -1,0 +1,14 @@
+{
+  // 工作区包从源码解析，`pnpm typecheck` 不需要先 build。
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "baseUrl": ".",
+    "paths": {
+      "@sgx/domain-rules": ["../../packages/domain-rules/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}
