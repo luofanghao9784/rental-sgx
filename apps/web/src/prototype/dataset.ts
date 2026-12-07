@@ -383,6 +383,16 @@ const NAMED_TENANTS: TenantSeed[] = [
     householdId: '测试-勿用·户口本-辛',
     createdAt: '2026-09-01',
   },
+  {
+    id: 'T-壬',
+    label: '测试-勿用·租客壬（签约演示）',
+    name: '测试-勿用·壬',
+    gender: '女',
+    age: 30,
+    stage: 'APPROVED',
+    householdId: '测试-勿用·户口本-壬',
+    createdAt: '2026-03-01',
+  },
 ];
 
 function tenantFromSeed(seed: TenantSeed, index: number): Tenant {
