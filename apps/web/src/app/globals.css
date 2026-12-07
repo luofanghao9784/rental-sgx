@@ -71,7 +71,7 @@
   /* 布局 */
   --mw-header-h: 56px;
   --mw-tabs-h: 40px;
-  --mw-sidebar-w: 224px;
+  --mw-sidebar-w: 80px;
 
   /* 动效 */
   --mw-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -284,9 +284,64 @@ h4 {
 }
 
 .mw-sidebar {
+  position: relative;
+  z-index: 25;
   width: var(--mw-sidebar-w);
   background: var(--mw-surface);
   border-right: 1px solid var(--mw-border);
+}
+
+.mw-rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 58px;
+  border-radius: var(--mw-radius-lg);
+  color: var(--mw-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background-color var(--mw-dur-fast) var(--mw-ease),
+    color var(--mw-dur-fast) var(--mw-ease);
+}
+.mw-rail-item:hover {
+  background: var(--mw-surface-muted);
+  color: var(--mw-ink);
+}
+.mw-rail-item-active,
+.mw-rail-item-active:hover {
+  background: var(--mw-primary-soft);
+  color: var(--mw-primary);
+  font-weight: 600;
+}
+.mw-rail-item-active::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  width: 3px;
+  height: 18px;
+  transform: translateY(-50%);
+  border-radius: 0 9999px 9999px 0;
+  background: var(--mw-primary);
+}
+.mw-rail-item-muted {
+  color: var(--mw-ink-3);
+}
+.mw-rail-item-muted:hover {
+  color: var(--mw-ink-2);
+}
+
+.mw-sidebar-flyout {
+  background: var(--mw-surface);
+  border: 1px solid var(--mw-border);
+  border-radius: var(--mw-radius-lg);
+  box-shadow: var(--mw-shadow-popover);
+  animation: mwFlyoutIn 140ms var(--mw-ease) backwards;
 }
 
 .mw-nav-group-label {
@@ -1118,6 +1173,17 @@ input[type='radio'] {
   }
 }
 
+@keyframes mwFlyoutIn {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @keyframes mwBarGrow {
   from {
     transform: scaleX(0);
@@ -1205,6 +1271,7 @@ div.fixed.inset-0.items-center.justify-center > form {
   .mw-bar-fill,
   .mw-toast-enter,
   .mw-popover,
+  .mw-sidebar-flyout,
   .mw-live-dot,
   .mw-skeleton,
   .mw-meter-segment,
