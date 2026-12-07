@@ -42,7 +42,7 @@ function QftFilterDrawerSession<T>({
         event.preventDefault();
         onClose();
       }}
-      className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-xl overflow-hidden bg-white text-[var(--mw-ink)] shadow-2xl backdrop:bg-[#191b2e]/30"
+      className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-xl overflow-hidden bg-white text-[var(--mw-ink)] shadow-2xl backdrop:bg-[rgba(15,23,42,0.45)]"
     >
       <form
         className="flex h-full flex-col"

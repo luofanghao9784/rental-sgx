@@ -66,9 +66,9 @@ function parseChildrenToOptions(children: React.ReactNode): MwSelectOption[] {
 }
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md', string> = {
-  xs: 'h-[30px] px-2.5 text-[11.5px] rounded-[9px]',
-  sm: 'h-[34px] px-2.5 text-[12px] rounded-[10px]',
-  md: 'h-[36px] px-3 text-[12.5px] rounded-[10px]',
+  xs: 'h-[28px] px-2 text-[11.5px] rounded-[4px]',
+  sm: 'h-8 px-2.5 text-[12px] rounded-[6px]',
+  md: 'h-9 px-3 text-[13px] rounded-[6px]',
 };
 
 export function MwSelect({
@@ -230,18 +230,18 @@ export function MwSelect({
         disabled={disabled}
         onClick={() => !disabled && setOpen((v) => !v)}
         onKeyDown={handleTriggerKeyDown}
-        className={`mw-select-trigger flex w-full items-center justify-between gap-2 font-medium text-[#191b2e] ${
+        className={`mw-select-trigger flex w-full items-center justify-between gap-2 font-medium text-mw-ink ${
           SIZE_CLASSES[size]
         } ${open ? 'mw-select-trigger-open' : ''} ${disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'}`}
       >
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
           {leadingIcon && <span className="shrink-0">{leadingIcon}</span>}
-          <span className={`truncate ${selectedIdx < 0 && displayLabel === placeholder ? 'text-[#8b8fa3]' : 'text-[#191b2e]'}`}>
+          <span className={`truncate ${selectedIdx < 0 && displayLabel === placeholder ? 'text-mw-ink3' : 'text-mw-ink'}`}>
             {displayLabel}
           </span>
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[#647189] transition-transform duration-150 ${open ? 'rotate-180 text-[#245ce5]' : ''}`}
+          className={`h-3.5 w-3.5 shrink-0 text-mw-ink3 transition-transform duration-150 ${open ? 'rotate-180 text-mw-cobalt' : ''}`}
         />
       </button>
 
@@ -260,11 +260,11 @@ export function MwSelect({
               maxWidth: 'calc(100vw - 16px)',
               zIndex: 9999,
             }}
-            className={`mw-popover p-1.5 ${menuClassName}`}
+            className={`mw-popover p-1 ${menuClassName}`}
           >
             <div style={{ maxHeight: coords.maxHeight - 12 }} className="space-y-0.5 overflow-y-auto">
               {parsedOptions.length === 0 ? (
-                <div className="px-3 py-2 text-[12px] text-[#8b8fa3]">暂无可选项</div>
+                <div className="px-3 py-2 text-[12px] text-mw-ink3">暂无可选项</div>
               ) : (
                 parsedOptions.map((opt, idx) => {
                   const isSelected = opt.value === normalizedValue;
@@ -279,16 +279,16 @@ export function MwSelect({
                       disabled={opt.disabled}
                       onMouseEnter={() => setHighlightIdx(idx)}
                       onClick={() => handleSelect(opt)}
-                      className={`mw-select-option flex w-full items-center justify-between gap-3 rounded-[8px] px-2.5 py-1.5 text-left text-[12px] transition ${
+                      className={`mw-select-option flex w-full items-center justify-between gap-3 rounded-[4px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
                         isSelected
                           ? 'mw-select-option-active'
                           : isHighlighted
-                            ? 'bg-[#f3f6fa] text-[#191b2e]'
-                            : 'text-[#3b4459] hover:bg-[#f3f6fa] hover:text-[#191b2e]'
+                            ? 'bg-mw-surfaceMuted text-mw-ink'
+                            : 'text-mw-ink2 hover:bg-mw-surfaceMuted hover:text-mw-ink'
                       } ${opt.disabled ? 'cursor-not-allowed opacity-45' : ''}`}
                     >
                       <span className="truncate">{opt.label}</span>
-                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#245ce5]" />}
+                      {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-mw-cobalt" />}
                     </button>
                   );
                 })

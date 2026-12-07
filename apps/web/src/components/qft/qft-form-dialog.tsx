@@ -95,7 +95,7 @@ function QftFormDialogSession({
       onClick={(event) => {
         if (event.target === event.currentTarget && !confirming) requestClose();
       }}
-      className="m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-6xl overflow-hidden rounded-2xl border border-[var(--mw-border)] bg-white text-[var(--mw-ink)] shadow-2xl backdrop:bg-[#191b2e]/40"
+      className="m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-6xl overflow-hidden rounded-[12px] border border-[var(--mw-border)] bg-white text-[var(--mw-ink)] shadow-2xl backdrop:bg-[rgba(15,23,42,0.45)]"
     >
       <div className={`relative flex max-h-[calc(92dvh-2px)] flex-col ${confirming ? 'min-h-48' : ''}`}>
         <div inert={confirming} className="flex min-h-0 flex-col">
@@ -114,7 +114,7 @@ function QftFormDialogSession({
         </div>
         {warningConfirm ? <div inert={confirming}>{overlays}</div> : overlays}
         {confirming && (
-          <div className={`absolute inset-0 grid place-items-center bg-[#191b2e]/30 p-4${warningConfirm ? ' z-50' : ''}`}>
+          <div className={`mw-modal-backdrop absolute inset-0 grid place-items-center p-4${warningConfirm ? ' z-50' : ''}`}>
             <div className={`mw-card w-full max-w-md space-y-3 bg-white p-5${warningConfirm ? ' relative' : ''}`}>
               <h3 id={confirmTitleId} className={`font-semibold${warningConfirm ? ' pr-8' : ''}`}>{closeConfirmTitle}</h3>
               {warningConfirm && (

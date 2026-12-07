@@ -83,7 +83,7 @@ export default function ContractDetailPage() {
           <Field label="房间">
             <Link
               href={`/rooms/${contract.roomId}`}
-              className="text-[#245ce5] hover:text-[#1949c7]"
+              className="text-mw-cobalt hover:text-mw-cobaltHover"
               data-testid="contract-room-link"
             >
               {contract.roomId}
@@ -116,7 +116,7 @@ export default function ContractDetailPage() {
         extra={<PendingBadge label="押金定金口径待确认" />}
         testId="contract-signing-card"
       >
-        <p className="mb-3 text-[12px] text-[#4f5368]">
+        <p className="mb-3 text-[12px] text-mw-ink2">
           实收 = 第一期房租 + 押金 − 定金。收款是独立一步，只允许财务执行，且带幂等键，重复提交会被拦截。
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -131,11 +131,11 @@ export default function ContractDetailPage() {
             登记签约收款
           </button>
           {signingCollected ? (
-            <span className="text-[12px] text-[#1b7a45]" data-testid="contract-collect-done">
+            <span className="text-[12px] text-mw-successInk" data-testid="contract-collect-done">
               签约收款已入账，无需重复操作。
             </span>
           ) : role === 'FINANCE' ? null : (
-            <span className="text-[12px] text-[#a92a2a]" data-testid="contract-collect-locked">
+            <span className="text-[12px] text-mw-dangerInk" data-testid="contract-collect-locked">
               收款与减免由财务执行，当前角色是「{roleName(role)}」，到 /login 切换。
             </span>
           )}
@@ -162,11 +162,11 @@ export default function ContractDetailPage() {
             <tbody>
               {view.bills.map((bill) => (
                 <tr key={bill.bill.id} data-testid={`contract-bill-row-${bill.bill.id}`}>
-                  <td className="font-medium text-[#191b2e]">第 {bill.bill.periodNo} 期</td>
-                  <td className="tabular-nums text-[#4f5368]">
+                  <td className="font-medium text-mw-ink">第 {bill.bill.periodNo} 期</td>
+                  <td className="tabular-nums text-mw-ink2">
                     {bill.bill.periodStart} ~ {bill.bill.periodEnd}
                   </td>
-                  <td className="tabular-nums text-[#4f5368]">{bill.bill.dueDate}</td>
+                  <td className="tabular-nums text-mw-ink2">{bill.bill.dueDate}</td>
                   <td className="text-right">
                     <Money value={bill.receivable} />
                   </td>
@@ -179,14 +179,14 @@ export default function ContractDetailPage() {
                   <td className="text-right">
                     <Money value={bill.debt} testId={`contract-bill-debt-${bill.bill.id}`} />
                   </td>
-                  <td className="tabular-nums text-[#4f5368]">{bill.overdueDays} 天</td>
+                  <td className="tabular-nums text-mw-ink2">{bill.overdueDays} 天</td>
                   <td>
                     <BillStatePill state={bill.state} testId={`contract-bill-state-${bill.bill.id}`} />
                   </td>
                   <td>
                     <Link
                       href={`/bills/${bill.bill.id}`}
-                      className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                      className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                     >
                       账单详情
                     </Link>
@@ -196,7 +196,7 @@ export default function ContractDetailPage() {
             </tbody>
           </table>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-[#e8eef5] pt-3 text-[12.5px] text-[#4f5368]">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-mw-line pt-3 text-[12.5px] text-mw-ink2">
           <span>
             应收合计 <Money value={view.totalReceivable} />
           </span>
@@ -211,13 +211,13 @@ export default function ContractDetailPage() {
 
       <SectionCard title="备案" testId="contract-filing-card">
         {contract.filingStatus === '已录入' ? (
-          <p className="text-[12.5px] text-[#1b7a45]" data-testid="contract-filing-done">
+          <p className="text-[12.5px] text-mw-successInk" data-testid="contract-filing-done">
             备案已录入：{contract.filingNo}
           </p>
         ) : (
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] text-[#8b8fa3]">备案号</span>
+              <span className="text-[11.5px] text-mw-ink3">备案号</span>
               <input
                 value={filingNo}
                 onChange={(event) => setFilingNo(event.target.value)}
@@ -242,7 +242,7 @@ export default function ContractDetailPage() {
 
       <SectionCard title="收款记录" testId="contract-collections-card">
         {collections.length === 0 ? (
-          <p className="text-[12px] text-[#8b8fa3]">该合同还没有收款记录。</p>
+          <p className="text-[12px] text-mw-ink3">该合同还没有收款记录。</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="mw-table" data-testid="contract-collections-table">
@@ -260,15 +260,15 @@ export default function ContractDetailPage() {
               <tbody>
                 {collections.map((item) => (
                   <tr key={item.id} data-testid={`contract-collection-row-${item.id}`}>
-                    <td className="font-medium text-[#191b2e]">{item.id}</td>
-                    <td className="text-[#4f5368]">{item.billId ?? '—'}</td>
+                    <td className="font-medium text-mw-ink">{item.id}</td>
+                    <td className="text-mw-ink2">{item.billId ?? '—'}</td>
                     <td className="text-right">
                       <Money value={item.amount} />
                     </td>
-                    <td className="text-[#4f5368]">{item.method}</td>
-                    <td className="text-[#4f5368]">{item.operator}</td>
-                    <td className="tabular-nums text-[#4f5368]">{item.at}</td>
-                    <td className="tabular-nums text-[#8b8fa3]">{item.idempotencyKey}</td>
+                    <td className="text-mw-ink2">{item.method}</td>
+                    <td className="text-mw-ink2">{item.operator}</td>
+                    <td className="tabular-nums text-mw-ink2">{item.at}</td>
+                    <td className="tabular-nums text-mw-ink3">{item.idempotencyKey}</td>
                   </tr>
                 ))}
               </tbody>

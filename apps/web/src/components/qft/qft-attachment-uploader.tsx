@@ -138,7 +138,7 @@ export function QftAttachmentUploader({
         type: 'svg',
         margin: 1,
         width: 96,
-        color: { dark: '#191b2e', light: '#ffffff' },
+        color: { dark: '#1d2129', light: '#ffffff' },
       });
       setQr({ svg, uploadPath: res.data.uploadPath, loading: false, error: null });
     } catch (err) {
@@ -179,7 +179,7 @@ export function QftAttachmentUploader({
           type="button"
           disabled={disabled || uploading}
           onClick={() => inputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-dashed border-[#c8d4e6] bg-[#f8fafd] px-3 py-2 text-[12px] text-[#245ce5] hover:border-[#245ce5] disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-[8px] border border-dashed border-mw-border bg-mw-surfaceSubtle px-3 py-2 text-[12px] text-mw-cobalt hover:border-mw-cobalt disabled:opacity-50"
         >
           <Mic className="h-3.5 w-3.5" />
           {uploading ? '上传中…' : '点击上传录音'}
@@ -202,32 +202,32 @@ export function QftAttachmentUploader({
               event.preventDefault();
               if (event.dataTransfer.files.length > 0) void uploadFiles(Array.from(event.dataTransfer.files));
             }}
-            className={`flex h-[104px] w-[126px] flex-col items-center justify-center rounded-[10px] border border-dashed px-2 text-center text-[11.5px] ${
-              dragOver ? 'border-[#245ce5] bg-[#eef4ff]' : 'border-[#c8d4e6] bg-[#f8fafd]'
+            className={`flex h-[104px] w-[126px] flex-col items-center justify-center rounded-[8px] border border-dashed px-2 text-center text-[11.5px] ${
+              dragOver ? 'border-mw-cobalt bg-mw-selectedBg' : 'border-mw-border bg-mw-surfaceSubtle'
             } disabled:opacity-50`}
           >
-            <ImagePlus className="mb-1 h-4 w-4 text-[#245ce5]" />
-            <span className="font-medium text-[#191b2e]">点击上传</span>
-            <span className="text-[#647189]">拖拽 / 复制上传</span>
+            <ImagePlus className="mb-1 h-4 w-4 text-mw-cobalt" />
+            <span className="font-medium text-mw-ink">点击上传</span>
+            <span className="text-mw-ink3">拖拽 / 复制上传</span>
           </button>
           {enableQr && (
-            <div className="w-[190px] rounded-[10px] border border-[#dce4ec] bg-[#fafcff] p-2 text-[11px]">
+            <div className="w-[190px] rounded-[8px] border border-mw-border bg-mw-surfaceSubtle p-2 text-[11px]">
               <div className="flex items-center gap-2">
-                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded border border-[#e5ebf3] bg-white">
+                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded border border-mw-line bg-white">
                   {qr.svg ? (
                     <div className="h-full w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: qr.svg }} />
                   ) : (
-                    <button type="button" onClick={() => void generateQr()} className="px-1 text-[10px] text-[#245ce5]">
+                    <button type="button" onClick={() => void generateQr()} className="px-1 text-[10px] text-mw-cobalt">
                       {qr.loading ? '生成中…' : '生成二维码'}
                     </button>
                   )}
                 </div>
                 <div className="space-y-1">
-                  <div className="font-semibold text-[#191b2e]">扫码微信上传</div>
+                  <div className="font-semibold text-mw-ink">扫码微信上传</div>
                   <button
                     type="button"
                     onClick={() => void refreshAttachments()}
-                    className="inline-flex items-center gap-0.5 text-[#526077] hover:text-[#191b2e]"
+                    className="inline-flex items-center gap-0.5 text-mw-ink2 hover:text-mw-ink"
                   >
                     <RefreshCw className="h-2.5 w-2.5" />
                     刷新附件
@@ -239,15 +239,15 @@ export function QftAttachmentUploader({
         </div>
       )}
       {showLimits && (
-        <p className="text-[11px] text-[#8b8fa3]">最多上传30张，支持png、jpg、GIF格式，每张不超过5M</p>
+        <p className="text-[11px] text-mw-ink3">最多上传30张，支持png、jpg、GIF格式，每张不超过5M</p>
       )}
-      {error && <p className="text-[11px] text-[#a43e42]">{error}</p>}
+      {error && <p className="text-[11px] text-mw-dangerInk">{error}</p>}
       {value.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {value.map((item, index) => (
-            <li key={`${item.url}-${index}`} className="relative rounded-[8px] border border-[#e5ebf3] bg-white p-1">
+            <li key={`${item.url}-${index}`} className="relative rounded-[8px] border border-mw-line bg-white p-1">
               {mode === 'AUDIO' ? (
-                <span className="inline-flex max-w-[180px] items-center gap-1 truncate px-1 text-[11px] text-[#526077]">
+                <span className="inline-flex max-w-[180px] items-center gap-1 truncate px-1 text-[11px] text-mw-ink2">
                   <Upload className="h-3 w-3 shrink-0" />
                   {item.name}
                 </span>
@@ -259,7 +259,7 @@ export function QftAttachmentUploader({
                 type="button"
                 aria-label={`移除 ${item.name}`}
                 onClick={() => removeAt(index)}
-                className="absolute -right-1 -top-1 rounded-full bg-[#a43e42] p-0.5 text-white"
+                className="absolute -right-1 -top-1 rounded-full bg-mw-dangerInk p-0.5 text-white"
               >
                 <Trash2 className="h-2.5 w-2.5" />
               </button>

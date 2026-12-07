@@ -63,8 +63,8 @@ export default function ApprovalCenterPage() {
       </div>
 
       <div className="mw-card flex flex-col">
-        <div className="border-b border-[#e8eef5] p-3">
-          <h2 className="text-[14px] font-semibold text-[#191b2e]">退租审批列表</h2>
+        <div className="border-b border-mw-line p-3">
+          <h2 className="text-[14px] font-semibold text-mw-ink">退租审批列表</h2>
         </div>
 
         {rows.length === 0 ? (
@@ -90,10 +90,10 @@ export default function ApprovalCenterPage() {
               <tbody>
                 {rows.map(({ checkout, view }) => (
                   <tr key={checkout.id} data-testid={`approval-row-${checkout.id}`}>
-                    <td className="font-medium text-[#191b2e]">{checkout.id}</td>
-                    <td className="text-[#4f5368]">{checkout.contractId}</td>
-                    <td className="text-[#4f5368]">{checkout.roomId}</td>
-                    <td className="text-[#4f5368]">{checkout.reason}</td>
+                    <td className="font-medium text-mw-ink">{checkout.id}</td>
+                    <td className="text-mw-ink2">{checkout.contractId}</td>
+                    <td className="text-mw-ink2">{checkout.roomId}</td>
+                    <td className="text-mw-ink2">{checkout.reason}</td>
                     <td>
                       <CheckoutStatusPill
                         status={checkout.status}
@@ -107,7 +107,7 @@ export default function ApprovalCenterPage() {
                           testId={`approval-row-node-${checkout.id}`}
                         />
                       ) : (
-                        <span className="text-[12px] text-[#8b8fa3]">全部通过</span>
+                        <span className="text-[12px] text-mw-ink3">全部通过</span>
                       )}
                     </td>
                     <td className="text-right">
@@ -122,13 +122,13 @@ export default function ApprovalCenterPage() {
                           可签
                         </StatusPill>
                       ) : (
-                        <span className="text-[12px] text-[#8b8fa3]">—</span>
+                        <span className="text-[12px] text-mw-ink3">—</span>
                       )}
                     </td>
                     <td>
                       <Link
                         href={`/checkouts/${checkout.id}/approval`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         去审批
                       </Link>

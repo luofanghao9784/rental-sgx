@@ -120,7 +120,7 @@ export default function RoomDetailPage() {
         extra={
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill tone="warning">样稿</StatusPill>
-            <span className="text-[11.5px] text-[#8b8fa3]" data-testid="furnishing-progress">
+            <span className="text-[11.5px] text-mw-ink3" data-testid="furnishing-progress">
               已配 {configuredCount} / {room.furnishing.length} 项
             </span>
             <button
@@ -142,12 +142,12 @@ export default function RoomDetailPage() {
           </div>
         }
       >
-        <p className="mb-3 text-[12px] text-[#4f5368]">
-          清单来源：<span className="font-medium text-[#191b2e]">{FURNISHING_LIST_NAME}</span>
+        <p className="mb-3 text-[12px] text-mw-ink2">
+          清单来源：<span className="font-medium text-mw-ink">{FURNISHING_LIST_NAME}</span>
           。该清单目前只有样稿，品牌型号为拍板项未给，逐项标「待采集」。
         </p>
         {locked ? (
-          <p className="mb-3 text-[12px] text-[#a92a2a]" data-testid="furnishing-locked">
+          <p className="mb-3 text-[12px] text-mw-dangerInk" data-testid="furnishing-locked">
             房间已在租，家具家电清单已随交接单固化，不可修改。
           </p>
         ) : null}
@@ -174,24 +174,26 @@ export default function RoomDetailPage() {
                       aria-label={`${item.name} 是否已配`}
                       data-testid={`furnishing-check-${item.id}`}
                       onChange={() => toggleFurnitureItem(room.id, item.id)}
-                      className="h-4 w-4 accent-[#245ce5]"
+                      className="h-4 w-4 accent-mw-cobalt"
                     />
                   </td>
-                  <td className="text-[#191b2e]">{item.name}</td>
-                  <td className="text-[#4f5368]">{item.category}</td>
-                  <td className="tabular-nums text-[#4f5368]">{item.quantity}</td>
-                  <td className="text-[#4f5368]">
-                    {item.brandModel ?? '—'}
-                    <PendingBadge label="待采集" />
+                  <td className="text-mw-ink">{item.name}</td>
+                  <td className="text-mw-ink2">{item.category}</td>
+                  <td className="tabular-nums text-mw-ink2">{item.quantity}</td>
+                  <td className="text-mw-ink2">
+                    <span className="inline-flex items-center gap-1.5">
+                      {item.brandModel ?? '—'}
+                      <PendingBadge label="待采集" plain />
+                    </span>
                   </td>
-                  <td className="text-[#4f5368]">{item.note ?? '—'}</td>
+                  <td className="text-mw-ink2">{item.note ?? '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         {visibleFurnishing.length === 0 ? (
-          <p className="mt-3 text-[12px] text-[#8b8fa3]">没有未配置的家具家电。</p>
+          <p className="mt-3 text-[12px] text-mw-ink3">没有未配置的家具家电。</p>
         ) : null}
       </SectionCard>
 
@@ -200,11 +202,11 @@ export default function RoomDetailPage() {
           <div className="flex flex-col gap-3">
             <div className="mw-well flex items-center justify-between gap-3 p-3">
               <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#191b2e]">
-                  <Wifi className="h-3.5 w-3.5 text-[#8b8fa3]" />
+                <span className="flex items-center gap-1.5 text-[13px] font-medium text-mw-ink">
+                  <Wifi className="h-3.5 w-3.5 text-mw-ink3" />
                   宽带
                 </span>
-                <span className="text-[12px] text-[#4f5368]" data-testid="room-broadband">
+                <span className="text-[12px] text-mw-ink2" data-testid="room-broadband">
                   {room.broadband.registered
                     ? `${room.broadband.account}（${room.broadband.registeredAt} 登记）`
                     : '未登记'}
@@ -222,11 +224,11 @@ export default function RoomDetailPage() {
             </div>
             <div className="mw-well flex items-center justify-between gap-3 p-3">
               <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-[13px] font-medium text-[#191b2e]">
-                  <Lock className="h-3.5 w-3.5 text-[#8b8fa3]" />
+                <span className="flex items-center gap-1.5 text-[13px] font-medium text-mw-ink">
+                  <Lock className="h-3.5 w-3.5 text-mw-ink3" />
                   门锁
                 </span>
-                <span className="text-[12px] text-[#4f5368]" data-testid="room-doorlock">
+                <span className="text-[12px] text-mw-ink2" data-testid="room-doorlock">
                   {room.doorLock.enabled
                     ? `${room.doorLock.password}（${room.doorLock.issuedAt} 下发）`
                     : '未下发'}
@@ -247,39 +249,39 @@ export default function RoomDetailPage() {
 
         <SectionCard title="定价与招租">
           {locked ? (
-            <div className="flex flex-col gap-2 text-[12.5px] text-[#4f5368]">
+            <div className="flex flex-col gap-2 text-[12.5px] text-mw-ink2">
               <p>房间已在租，租金已由合同锁定，不可修改。</p>
               {contract ? (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                  <dt className="text-[#8b8fa3]">合同号</dt>
-                  <dd className="text-[#191b2e]">{contract.id}</dd>
-                  <dt className="text-[#8b8fa3]">合同期</dt>
-                  <dd className="tabular-nums text-[#191b2e]">
+                  <dt className="text-mw-ink3">合同号</dt>
+                  <dd className="text-mw-ink">{contract.id}</dd>
+                  <dt className="text-mw-ink3">合同期</dt>
+                  <dd className="tabular-nums text-mw-ink">
                     {contract.startDate} 至 {contract.endDate}
                   </dd>
-                  <dt className="text-[#8b8fa3]">合同月租</dt>
-                  <dd className="tabular-nums text-[#191b2e]">¥{formatMoney(contract.monthlyRent)}</dd>
-                  <dt className="text-[#8b8fa3]">备案</dt>
-                  <dd className="text-[#191b2e]">{contract.filingStatus}</dd>
+                  <dt className="text-mw-ink3">合同月租</dt>
+                  <dd className="tabular-nums text-mw-ink">¥{formatMoney(contract.monthlyRent)}</dd>
+                  <dt className="text-mw-ink3">备案</dt>
+                  <dd className="text-mw-ink">{contract.filingStatus}</dd>
                 </dl>
               ) : null}
               {tenant && masked ? (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                  <dt className="text-[#8b8fa3]">租客档案</dt>
-                  <dd className="text-[#191b2e]">{tenant.label}</dd>
-                  <dt className="text-[#8b8fa3]">姓名（脱敏）</dt>
-                  <dd className="text-[#191b2e]">{masked.name}</dd>
-                  <dt className="text-[#8b8fa3]">证件号（脱敏）</dt>
-                  <dd className="tabular-nums text-[#191b2e]">{masked.idCard}</dd>
-                  <dt className="text-[#8b8fa3]">手机号（脱敏）</dt>
-                  <dd className="tabular-nums text-[#191b2e]">{masked.phone}</dd>
+                  <dt className="text-mw-ink3">租客档案</dt>
+                  <dd className="text-mw-ink">{tenant.label}</dd>
+                  <dt className="text-mw-ink3">姓名（脱敏）</dt>
+                  <dd className="text-mw-ink">{masked.name}</dd>
+                  <dt className="text-mw-ink3">证件号（脱敏）</dt>
+                  <dd className="tabular-nums text-mw-ink">{masked.idCard}</dd>
+                  <dt className="text-mw-ink3">手机号（脱敏）</dt>
+                  <dd className="tabular-nums text-mw-ink">{masked.phone}</dd>
                 </dl>
               ) : null}
             </div>
           ) : (
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] text-[#8b8fa3]">
+                <span className="text-[11.5px] text-mw-ink3">
                   月租（元/月）
                   {suggestion ? ` · 建议 ${suggestion}（${room.area} ㎡ × ${room.exampleUnitPrice} 元/㎡）` : ''}
                 </span>
@@ -335,11 +337,11 @@ export default function RoomDetailPage() {
                 )}
               </div>
               {view.blockReason ? (
-                <p className="text-[12px] text-[#a92a2a]" data-testid="room-block-reason">
+                <p className="text-[12px] text-mw-dangerInk" data-testid="room-block-reason">
                   {view.blockReason}
                 </p>
               ) : (
-                <p className="flex items-center gap-1.5 text-[12px] text-[#1b7a45]" data-testid="room-can-list">
+                <p className="flex items-center gap-1.5 text-[12px] text-mw-successInk" data-testid="room-can-list">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   房间已配完并定价，可招租。
                 </p>

@@ -49,8 +49,8 @@ export function MwConfirmDialog({
     <div
       className={
         position === 'stacked'
-          ? 'absolute inset-0 z-40 flex items-center justify-center bg-[#191b2e]/40 p-4'
-          : 'fixed inset-0 z-[70] flex items-center justify-center bg-[#191b2e]/40 p-4'
+          ? 'mw-modal-backdrop absolute inset-0 z-40 flex items-center justify-center p-4'
+          : 'mw-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center p-4'
       }
       onClick={() => {
         if (!loading) onCancel();
@@ -60,24 +60,24 @@ export function MwConfirmDialog({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-4 rounded-[20px] bg-white p-6 shadow-2xl"
+        className="mw-modal-surface w-full max-w-md space-y-4 p-6"
       >
         <div className="flex items-start gap-3">
           <div
-            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
-              tone === 'danger' ? 'bg-[#fff1f0] text-[#a43e42]' : 'bg-[#e4eeff] text-[#245ce5]'
+            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] ${
+              tone === 'danger' ? 'bg-mw-dangerBg text-mw-dangerInk' : 'bg-mw-selectedBg text-mw-cobalt'
             }`}
           >
             <AlertTriangle className="h-4 w-4" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-[16px] font-semibold text-[#191b2e]">{title}</h3>
-            <p className="text-[13px] leading-relaxed text-[#526077]">{description}</p>
+            <h3 className="text-[16px] font-semibold text-mw-ink">{title}</h3>
+            <p className="text-[13px] leading-6 text-mw-ink2">{description}</p>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-[10px] border border-[#f3c9cb] bg-[#fff6f5] px-3 py-2 text-[12px] text-[#a43e42]">
+          <div className="rounded-[6px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12px] text-mw-dangerInk">
             {error}
           </div>
         )}
@@ -87,7 +87,7 @@ export function MwConfirmDialog({
             type="button"
             disabled={loading}
             onClick={onCancel}
-            className="mw-btn-secondary px-3.5 py-2 text-[13px] disabled:opacity-50"
+            className="mw-btn mw-btn-secondary disabled:opacity-50"
           >
             {cancelText}
           </button>
@@ -95,11 +95,7 @@ export function MwConfirmDialog({
             type="button"
             disabled={loading}
             onClick={() => void onConfirm()}
-            className={`px-4 py-2 text-[13px] font-medium disabled:opacity-50 ${
-              tone === 'danger'
-                ? 'rounded-[10px] bg-[#a43e42] text-white hover:bg-[#8d3337]'
-                : 'mw-btn-primary'
-            }`}
+            className={`mw-btn disabled:opacity-50 ${tone === 'danger' ? 'mw-btn-danger' : 'mw-btn-primary'}`}
           >
             {loading ? '处理中...' : confirmText}
           </button>

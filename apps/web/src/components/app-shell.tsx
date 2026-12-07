@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import {
   Gauge,
   LayoutDashboard,
   LogOut,
+  Menu,
   Receipt,
   RotateCcw,
   Settings,
@@ -119,6 +120,60 @@ function activeHref(pathname: string): string | null {
   return best;
 }
 
+function NavList({
+  current,
+  onOpen,
+  onNavigate,
+}: {
+  current: string | null;
+  onOpen: (href: string, title?: string) => void;
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.title} className="flex flex-col gap-0.5">
+          <span className="mw-nav-group-label">{group.title}</span>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            if (item.disabled) {
+              return (
+                <span
+                  key={item.href}
+                  title={item.disabledReason}
+                  aria-disabled="true"
+                  data-testid={`nav-disabled-${item.href.replace(/\//g, '-')}`}
+                  className="mw-nav-item mw-nav-item-disabled"
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {item.label}
+                </span>
+              );
+            }
+            const active = current === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onOpen(item.href, item.label);
+                  onNavigate?.();
+                }}
+                aria-current={active ? 'page' : undefined}
+                className={`mw-nav-item ${active ? 'mw-nav-item-active' : ''}`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * 工作区外壳：左侧导航 + 顶栏（当前成员 / 角色 / 基准今天）+ 多页签 + 内容区。
  *
@@ -130,24 +185,59 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { tabs, activeKey, openTab, closeTab } = useWorkspaceTabs();
   const { today, role } = usePrototypeState();
   const current = activeHref(pathname);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const tabBarRef = useRef<HTMLDivElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
+  // 页签过多时，把当前页签滚进可视区域，避免激活项停在裁切边缘。
+  useEffect(() => {
+    const activeTab = tabBarRef.current?.querySelector<HTMLElement>(
+      '[role="tab"][aria-selected="true"]',
+    );
+    activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeKey]);
 
   if (pathname.startsWith('/login')) {
     return <div className="mw-workspace-bg min-h-dvh">{children}</div>;
   }
 
+  const memberInitial = profile?.displayName?.slice(0, 1) ?? '未';
+
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="mw-glass-header sticky top-0 z-30 flex h-[62px] shrink-0 items-center justify-between gap-4 px-5">
-        <div className="flex items-center gap-3">
-          <span className="text-[15px] font-semibold tracking-tight text-[#191b2e]">
-            时光序保租房
-          </span>
-          <span className="hidden text-[11px] text-[#8b8fa3] sm:inline">原型 · 测试-勿用</span>
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <header className="mw-app-header shrink-0">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="打开导航菜单"
+            aria-expanded={mobileNavOpen}
+            data-testid="app-shell-menu"
+            className="mw-btn mw-btn-ghost -ml-1 h-8 w-8 px-0 md:hidden"
+          >
+            <Menu className="h-[18px] w-[18px]" />
+          </button>
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
+            <span className="mw-brand-mark" aria-hidden="true" />
+            <span className="flex min-w-0 flex-col leading-none">
+              <span className="truncate text-[15px] font-semibold tracking-tight text-mw-ink">时光序保租房</span>
+              <span className="mt-0.5 hidden text-[10.5px] font-normal tracking-wide text-mw-ink3 sm:block">
+                委托运营管理平台
+              </span>
+            </span>
+          </Link>
+          <span className="mw-env-tag hidden sm:inline-flex">原型 · 测试-勿用</span>
         </div>
-        <div className="flex items-center gap-2.5">
-          <label className="hidden items-center gap-1.5 text-[12px] text-[#4f5368] lg:flex">
-            <Calendar className="h-3.5 w-3.5 text-[#8b8fa3]" />
-            基准今天
+
+        <div className="flex items-center gap-2">
+          <label className="hidden items-center gap-1.5 text-[12px] text-mw-ink2 lg:flex">
+            <Calendar className="h-3.5 w-3.5 text-mw-ink3" />
+            <span className="whitespace-nowrap">基准今天</span>
             <input
               type="date"
               aria-label="基准今天"
@@ -157,29 +247,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const next = event.target.value;
                 if (isDateStr(next)) setToday(next);
               }}
-              className="mw-input h-7 w-[136px] px-2 text-[12px]"
+              className="mw-input h-8 w-[138px] px-2 text-[12px]"
             />
           </label>
-          <Link href="/login" className="mw-btn mw-btn-outline" data-testid="app-shell-role">
-            <UserCog className="h-3.5 w-3.5" />
-            {roleName(role)}
+          <span className="mx-1 hidden h-4 w-px bg-mw-border lg:block" aria-hidden="true" />
+          <Link href="/login" className="mw-btn mw-btn-outline h-8" data-testid="app-shell-role">
+            <UserCog className="h-3.5 w-3.5 text-mw-ink3" />
+            <span className="hidden sm:inline">{roleName(role)}</span>
           </Link>
           <button
             type="button"
             onClick={resetDemo}
-            className="mw-btn mw-btn-outline"
+            className="mw-btn mw-btn-outline h-8"
             data-testid="app-shell-reset"
+            title="重置演示数据"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
-            重置演示
+            <RotateCcw className="h-3.5 w-3.5 text-mw-ink3" />
+            <span className="hidden md:inline">重置演示</span>
           </button>
+          <span className="mx-1 hidden h-4 w-px bg-mw-border xl:block" aria-hidden="true" />
           {profile ? (
-            <span className="hidden text-[12px] text-[#4f5368] xl:inline" data-testid="app-shell-member">
-              {profile.displayName}
+            <span className="hidden items-center gap-2 xl:flex" data-testid="app-shell-member">
+              <span className="mw-avatar" aria-hidden="true">
+                {memberInitial}
+              </span>
+              <span className="max-w-[120px] truncate text-[12px] text-mw-ink2">{profile.displayName}</span>
             </span>
           ) : (
-            <span className="hidden text-[12px] text-[#8b8fa3] xl:inline" data-testid="app-shell-anonymous">
-              未登录
+            <span className="hidden items-center gap-2 xl:flex" data-testid="app-shell-anonymous">
+              <span className="mw-avatar" aria-hidden="true">
+                {memberInitial}
+              </span>
+              <span className="text-[12px] text-mw-ink3">未登录</span>
             </span>
           )}
           {profile && (
@@ -187,69 +286,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={signOut}
               aria-label="退出登录"
-              className="mw-btn mw-btn-outline"
+              className="mw-btn mw-btn-ghost h-8 w-8 px-0"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              退出
+              <LogOut className="h-4 w-4 text-mw-ink3" />
             </button>
           )}
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="主导航"
-          className="mw-glass-rail hidden w-[196px] shrink-0 flex-col gap-3 overflow-y-auto p-3 md:flex"
-        >
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="flex flex-col gap-0.5">
-              <span className="px-2.5 pb-1 text-[10.5px] font-medium tracking-wide text-[#8b8fa3]">
-                {group.title}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <nav aria-label="主导航" className="mw-sidebar hidden shrink-0 flex-col md:flex">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            <NavList current={current} onOpen={openTab} />
+          </div>
+          <div className="border-t border-mw-line p-3">
+            <div className="flex items-center justify-between rounded-mw-md bg-mw-surfaceSubtle px-2.5 py-2">
+              <span className="text-[11px] text-mw-ink3">原型版本</span>
+              <span className="rounded-mw-sm bg-mw-surface px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-mw-ink2">
+                M0 · v0.1
               </span>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                if (item.disabled) {
-                  return (
-                    <span
-                      key={item.href}
-                      title={item.disabledReason}
-                      aria-disabled="true"
-                      data-testid={`nav-disabled-${item.href.replace(/\//g, '-')}`}
-                      className="flex cursor-not-allowed items-center gap-2 rounded-[9px] px-2.5 py-2 text-[12.5px] text-[#b4b8c8]"
-                    >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      {item.label}
-                    </span>
-                  );
-                }
-                const active = current === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      openTab(item.href, item.label);
-                    }}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-2 rounded-[9px] px-2.5 py-2 text-[12.5px] transition-colors ${
-                      active
-                        ? 'bg-[#e4eeff] font-semibold text-[#185bb1]'
-                        : 'text-[#4f5368] hover:bg-white/70 hover:text-[#191b2e]'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    {item.label}
-                  </Link>
-                );
-              })}
             </div>
-          ))}
+          </div>
         </nav>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div
-            className="mw-no-scrollbar flex h-[38px] shrink-0 items-center gap-1 overflow-x-auto border-b border-[#dce4ec]/70 px-4"
+            ref={tabBarRef}
+            className="mw-tabs-bar mw-no-scrollbar flex shrink-0 items-center gap-1 overflow-x-auto px-3"
             role="tablist"
             aria-label="已打开的页面"
           >
@@ -269,7 +332,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     aria-label={`关闭 ${tab.title}`}
                     onClick={() => closeTab(tab.key)}
-                    className="-ml-1 rounded p-0.5 text-[#8b8fa3] hover:bg-[#eef4ff] hover:text-[#191b2e]"
+                    className="ml-0.5 rounded p-0.5 text-mw-ink3 transition-colors hover:bg-mw-surfaceMuted hover:text-mw-ink"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -278,23 +341,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ))}
           </div>
 
-          <main className="mw-page-enter min-h-0 flex-1 p-4">
-            {status === 'authenticated' ? (
-              children
-            ) : status === 'loading' ? (
-              <p className="text-[12px] text-[#8b8fa3]">正在读取登录身份…</p>
-            ) : (
-              <div className="mw-card mx-auto mt-16 max-w-md p-6 text-center">
-                <p className="text-[14px] font-semibold text-[#191b2e]">尚未登录</p>
-                <p className="mt-2 text-[12px] text-[#4f5368]">
-                  原型阶段默认使用「测试-勿用」身份；接入真实登录后请把{' '}
-                  <code>NEXT_PUBLIC_PROTOTYPE_MODE</code> 置为 <code>false</code>。
-                </p>
-              </div>
-            )}
+          <main ref={mainRef} className="mw-page-enter min-h-0 flex-1 overflow-y-auto p-4 md:p-5 xl:p-6">
+            <div className="mx-auto flex w-full max-w-[1680px] flex-col">
+              {status === 'authenticated' ? (
+                children
+              ) : status === 'loading' ? (
+                <p className="text-[12px] text-mw-ink3">正在读取登录身份…</p>
+              ) : (
+                <div className="mw-card mx-auto mt-16 max-w-md p-8 text-center">
+                  <p className="text-[14px] font-semibold text-mw-ink">尚未登录</p>
+                  <p className="mt-2 text-[12px] leading-relaxed text-mw-ink2">
+                    原型阶段默认使用「测试-勿用」身份；接入真实登录后请把{' '}
+                    <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[11px] text-mw-ink">
+                      NEXT_PUBLIC_PROTOTYPE_MODE
+                    </code>{' '}
+                    置为 <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[11px] text-mw-ink">false</code>。
+                  </p>
+                </div>
+              )}
+            </div>
           </main>
         </div>
       </div>
+
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <button
+            type="button"
+            aria-label="关闭导航菜单"
+            onClick={() => setMobileNavOpen(false)}
+            className="mw-modal-backdrop absolute inset-0"
+          />
+          <div className="mw-mobile-nav-panel relative flex h-full w-[268px] max-w-[82vw] flex-col">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-mw-border px-4">
+              <span className="flex items-center gap-2.5">
+                <span className="mw-brand-mark" aria-hidden="true" />
+                <span className="text-[14px] font-semibold text-mw-ink">时光序保租房</span>
+              </span>
+              <button
+                type="button"
+                aria-label="关闭导航菜单"
+                onClick={() => setMobileNavOpen(false)}
+                className="mw-btn mw-btn-ghost h-8 w-8 px-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <NavList current={current} onOpen={openTab} onNavigate={() => setMobileNavOpen(false)} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

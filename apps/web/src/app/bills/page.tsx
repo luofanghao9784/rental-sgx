@@ -62,9 +62,9 @@ export default function BillListPage() {
       />
 
       <div className="mw-card flex flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#e8eef5] p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-mw-line p-3">
           <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8b8fa3]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-mw-ink3" />
             <input
               type="search"
               value={keyword}
@@ -89,7 +89,7 @@ export default function BillListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-[#8b8fa3]" data-testid="bill-filter-total">
+          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="bill-filter-total">
             命中 {formatCount(filtered.length)} 张
           </span>
         </div>
@@ -121,19 +121,19 @@ export default function BillListPage() {
               <tbody>
                 {pageRows.map((view) => (
                   <tr key={view.bill.id} data-testid={`bill-row-${view.bill.id}`}>
-                    <td className="font-medium text-[#191b2e]">{view.bill.id}</td>
+                    <td className="font-medium text-mw-ink">{view.bill.id}</td>
                     <td>
                       <Link
                         href={`/contracts/${view.bill.contractId}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {view.bill.contractId}
                       </Link>
                     </td>
-                    <td className="text-[#4f5368]">{view.bill.roomId}</td>
-                    <td className="text-[#4f5368]">{tenantLabel(view.bill.tenantId)}</td>
-                    <td className="tabular-nums text-[#4f5368]">第 {view.bill.periodNo} 期</td>
-                    <td className="tabular-nums text-[#4f5368]">{view.bill.dueDate}</td>
+                    <td className="text-mw-ink2">{view.bill.roomId}</td>
+                    <td className="text-mw-ink2">{tenantLabel(view.bill.tenantId)}</td>
+                    <td className="tabular-nums text-mw-ink2">第 {view.bill.periodNo} 期</td>
+                    <td className="tabular-nums text-mw-ink2">{view.bill.dueDate}</td>
                     <td className="text-right">
                       <Money value={view.receivable} />
                     </td>
@@ -146,14 +146,14 @@ export default function BillListPage() {
                     <td className="text-right">
                       <Money value={view.debt} />
                     </td>
-                    <td className="tabular-nums text-[#4f5368]">{view.overdueDays} 天</td>
+                    <td className="tabular-nums text-mw-ink2">{view.overdueDays} 天</td>
                     <td>
                       <BillStatePill state={view.state} testId={`bill-state-${view.bill.id}`} />
                     </td>
                     <td>
                       <Link
                         href={`/bills/${view.bill.id}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         查看
                       </Link>
