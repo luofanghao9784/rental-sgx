@@ -6,7 +6,7 @@
 
 - **使用方**：运营团队（租赁 / 物业 / 财务 / 管理）、租客（手机端）、委托方（只读）
 - **业务链条**：房源整备 → 招租与资格审核 → 签约与备案 → 在租管理 → 退租结算 → 物业服务
-- **交付目标**：2027-01-31
+- **交付目标**：M0 原型 2026-12-08，M1 交付 2026-12-15
 
 ## 需求范围（13 条）
 
@@ -41,7 +41,84 @@
 - 不得从脱敏或掩码文字反推原文
 - 不提交密码、token 或真实个人数据，也不得写入日志
 - 假数据统一加「测试-勿用」前缀
+- 金额全程 Decimal.js：金额 `Decimal(14,2)`、比率 `Decimal(14,4)`、`ROUND_HALF_UP`
+- 账务写操作必须 `pg_advisory_xact_lock` + version CAS；写接口强制幂等键（≥16 字符）
+
+完整约定见 [AGENTS.md](./AGENTS.md)。
+
+## 目录结构
+
+```
+rental-sgx/
+├── apps/
+│   ├── api/                 # NestJS 11 + Fastify + Prisma（当前只有健康检查）
+│   │   ├── prisma/          # schema.prisma（暂无模型，字段口径写在文件头注释里）
+│   │   ├── src/common/      # 统一响应包、异常映射、Prisma 服务
+│   │   └── test/
+│   └── web/                 # Next.js 15 App Router + Tailwind + TanStack Query
+│       ├── src/app/         # 路由与页面
+│       ├── src/components/  # 通用组件与工作台外壳
+│       ├── src/lib/         # api 客户端、会话、CSV 导出
+│       └── test/
+├── packages/
+│   └── domain-rules/        # 金额、租约规则、规则继承、脱敏占位、逾期费
+├── scripts/
+│   ├── ci/                  # 守卫脚本与其自测
+│   └── test-integrity/      # 独立的测试完整性检查与其自测
+├── .github/                 # CI、Issue 模板、PR 模板
+├── docker-compose.yml       # 本地 PostgreSQL 16 + Redis 7
+├── eslint.config.mjs
+├── pnpm-workspace.yaml
+└── tsconfig.base.json
+```
+
+## 本地启动
+
+前置：Node ≥ 22、pnpm 9.15.0（`corepack enable` 可自动切换）。
+
+```bash
+pnpm install
+
+# 起 web（默认 http://127.0.0.1:3000），原型模式下无需后端与登录
+pnpm dev
+
+# 起 api（默认 http://127.0.0.1:4000），健康检查 GET /api/v1/health
+pnpm dev:api
+```
+
+原型模式默认开启（`NEXT_PUBLIC_PROTOTYPE_MODE` 不为 `false` 时），页面使用带「测试-勿用」前缀的假身份与假数据；
+关掉它（`NEXT_PUBLIC_PROTOTYPE_MODE=false`）后前端会去请求 `GET /api/v1/auth/me`，需要真实登录链路。
+
+需要数据库时：
+
+```bash
+pnpm db:up        # docker compose 起 PostgreSQL 16 + Redis 7
+pnpm db:generate  # 生成 Prisma client
+pnpm db:migrate   # prisma migrate dev
+pnpm db:down
+```
+
+## 检查命令
+
+```bash
+pnpm lint          # eslint --max-warnings 0
+pnpm typecheck     # 各包 tsc --noEmit
+pnpm test          # domain-rules + web + api 单测
+pnpm test:guards   # 守卫与测试完整性脚本的自测
+pnpm guards        # 本地跑一遍守卫（需要可比较的 base）
+pnpm build         # domain-rules + api + web 构建
+```
+
+## 开发流程
+
+1. 在 GitHub 上开 Issue（需求 / 缺陷 / 任务模板），补齐里程碑与优先级标签。
+2. 从 `main` 切分支，命名 `feat/<issue号>-<简述>`、`fix/<issue号>-<简述>` 或 `chore/<issue号>-<简述>`。
+3. 提交并推送后开 PR：标题与正文用简体中文，正文第一行 `Closes #<issue>`，其余按 PR 模板的 6 个二级标题填写。
+4. 等 CI 全绿（CI、Test integrity、Test integrity self-test 三个 workflow）。
+5. 由负责人评审并合并；任何人都不直推 `main`、不自行合并。
+
+守卫会拦住的行为包括：改冻结路径、删除或弱化断言、跳过测试、加重试或拉长超时、新增自写掩码字面量、空提交、PR 描述缺标题或缺 `Closes #<issue>`。
 
 ## 状态
 
-需求已定稿，开发尚未开始。
+工程基建已落地，业务模块开发进行中。
