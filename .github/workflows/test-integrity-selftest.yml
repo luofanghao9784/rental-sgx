@@ -1,0 +1,36 @@
+name: Test integrity self-test
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: test-integrity-selftest-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: Test integrity self-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure git user
+        run: |
+          git config --global user.name "sgx-ci"
+          git config --global user.email "sgx-ci@example.com"
+
+      - name: Run self-test
+        run: node --test scripts/test-integrity/__tests__
