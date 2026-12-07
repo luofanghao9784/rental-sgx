@@ -24,6 +24,10 @@
     "./masked-placeholder": {
       "types": "./src/masked-placeholder.ts",
       "default": "./src/masked-placeholder.ts"
+    },
+    "./masking": {
+      "types": "./src/masking.ts",
+      "default": "./src/masking.ts"
     }
   },
   "scripts": {
