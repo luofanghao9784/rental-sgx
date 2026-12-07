@@ -328,6 +328,15 @@ describe('流程 E2：换房，服务费恒为 0.00', () => {
     expect(checkout(EXCHANGE_ID).refund).toBe(null);
   });
 
+  it('换房结算只算已到交费日的欠费，未来账期不计入', () => {
+    // C-D 第 1、2 期已收；第 3 期交费日 2027-02-22、第 4 期 2027-05-25，都还没到。
+    const result = view(EXCHANGE_ID);
+    expect(result.arrears).toBe('0.00');
+    expect(result.lateFee).toBe('0.00');
+    expect(result.settlement?.refundable).toBe('1000.00');
+    expect(result.settlement?.topUp).toBe('0.00');
+  });
+
   it('换房必须填写房屋问题原因', () => {
     const result = createCheckout(
       checkoutDraft({ contractId: 'C-A', reason: '换房', houseIssueReason: '  ' }),
