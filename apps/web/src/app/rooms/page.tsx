@@ -1,0 +1,165 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
+import { ROOM_STATUS_LEGEND, ROOM_STATUS_META, RoomStatusPill } from '@/components/prototype/room-status';
+import {
+  Legend,
+  PageHeader,
+  SectionCard,
+  StatCard,
+  StatusPill,
+} from '@/components/prototype/ui';
+import { formatArea, formatCount, formatMoney } from '@/prototype/format';
+import { occupancyStats } from '@/prototype/rules';
+import { roomView } from '@/prototype/selectors';
+import { usePrototypeState } from '@/prototype/store';
+
+export default function RoomsOverviewPage() {
+  const { dataset } = usePrototypeState();
+  const activeBuildings = useMemo(
+    () => dataset.buildings.filter((building) => !building.archived),
+    [dataset.buildings],
+  );
+  const [buildingId, setBuildingId] = useState(activeBuildings[0]?.id ?? '');
+  const [floor, setFloor] = useState(1);
+
+  const currentBuilding = activeBuildings.find((building) => building.id === buildingId) ?? activeBuildings[0];
+  const buildingRooms = useMemo(
+    () => dataset.rooms.filter((room) => room.buildingId === currentBuilding?.id),
+    [dataset.rooms, currentBuilding?.id],
+  );
+  const floorRooms = useMemo(
+    () => buildingRooms.filter((room) => room.floor === floor),
+    [buildingRooms, floor],
+  );
+  const stats = occupancyStats(buildingRooms);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="房态总览"
+        subtitle="448 间 = 2 栋 × 28 层 × 8 间，每层 6 两室一厅 + 2 三室一厅。点色块或卡片进入房间详情。"
+        badges={<StatusPill tone="info">原型演示</StatusPill>}
+        actions={
+          <Link href="/rooms/list" className="mw-btn mw-btn-outline">
+            房源档案
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        }
+      />
+
+      <SectionCard title="本楼栋房态">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <StatCard label="房间总数" value={formatCount(stats.total)} testId="rooms-total" />
+          <StatCard label="已配完" value={formatCount(stats.cleared)} hint="可租 + 在租" testId="rooms-cleared" />
+          <StatCard label="在租" value={formatCount(stats.occupied)} testId="rooms-occupied" />
+          <StatCard label="可租" value={formatCount(stats.available)} testId="rooms-available" />
+          <StatCard label="未配完" value={formatCount(stats.uncleared)} testId="rooms-uncleared" />
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="楼栋"
+        extra={<Legend items={ROOM_STATUS_LEGEND} />}
+      >
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          {activeBuildings.map((building) => (
+            <button
+              key={building.id}
+              type="button"
+              onClick={() => {
+                setBuildingId(building.id);
+                setFloor(1);
+              }}
+              data-testid={`building-tab-${building.id}`}
+              className={`mw-btn ${
+                building.id === currentBuilding?.id ? 'mw-btn-primary' : 'mw-btn-outline'
+              }`}
+            >
+              {building.name}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-col gap-1" data-testid="room-matrix">
+          {Array.from({ length: currentBuilding?.floors ?? 0 }, (_, index) => index + 1).map((row) => (
+            <div key={row} className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setFloor(row)}
+                data-testid={`floor-${row}`}
+                className={`h-7 w-12 shrink-0 rounded-[6px] text-[11.5px] tabular-nums transition-colors ${
+                  row === floor
+                    ? 'bg-[#e4eeff] font-semibold text-[#185bb1]'
+                    : 'text-[#8b8fa3] hover:bg-[#f2f5fb] hover:text-[#191b2e]'
+                }`}
+              >
+                {row} 层
+              </button>
+              <div className="grid flex-1 grid-cols-8 gap-1">
+                {buildingRooms
+                  .filter((room) => room.floor === row)
+                  .map((room) => {
+                    const meta = ROOM_STATUS_META[room.status];
+                    return (
+                      <Link
+                        key={room.id}
+                        href={`/rooms/${room.id}`}
+                        title={`${room.id} · ${meta.label}`}
+                        data-testid={`cell-${room.id}`}
+                        className={`flex h-7 items-center justify-center rounded-[6px] border text-[11px] tabular-nums transition-transform hover:-translate-y-px ${meta.cell}`}
+                      >
+                        {room.unit}
+                      </Link>
+                    );
+                  })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title={`${currentBuilding?.name ?? ''} · ${floor} 层`}
+        extra={<span className="text-[11.5px] text-[#8b8fa3]">共 {floorRooms.length} 间</span>}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {floorRooms.map((room) => {
+            const view = roomView(room);
+            return (
+              <Link
+                key={room.id}
+                href={`/rooms/${room.id}`}
+                data-testid={`room-card-${room.id}`}
+                className="mw-card mw-room-card flex flex-col gap-2 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="tabular-nums text-[14px] font-semibold text-[#191b2e]">{room.id}</span>
+                  <RoomStatusPill status={room.status} />
+                </div>
+                <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[12px]">
+                  <dt className="text-[#8b8fa3]">户型</dt>
+                  <dd className="text-[#191b2e]">{room.layout}</dd>
+                  <dt className="text-[#8b8fa3]">面积</dt>
+                  <dd className="tabular-nums text-[#191b2e]">{formatArea(room.area)}</dd>
+                  <dt className="text-[#8b8fa3]">月租</dt>
+                  <dd className="tabular-nums text-[#191b2e]">
+                    {room.monthlyRent ? `¥${formatMoney(room.monthlyRent)}` : '未定价'}
+                  </dd>
+                  <dt className="text-[#8b8fa3]">电费余额</dt>
+                  <dd className="tabular-nums text-[#191b2e]">¥{formatMoney(room.electricityBalance)}</dd>
+                </dl>
+                {view.missingFurnishing > 0 ? (
+                  <StatusPill tone="warning">家具家电还差 {view.missingFurnishing} 项</StatusPill>
+                ) : null}
+                {view.powerCut ? <StatusPill tone="danger">电费余额用完，已断电</StatusPill> : null}
+              </Link>
+            );
+          })}
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
