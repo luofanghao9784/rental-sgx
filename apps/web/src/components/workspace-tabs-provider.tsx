@@ -28,56 +28,57 @@ const HOME_TAB: WorkspaceTab = {
   pinned: true,
 };
 
-/** 时光序四个业务模块 + 规则设置的页签标题。 */
-const MODULE_TITLES: Record<string, string> = {
-  '/rooms': '房源管理',
-  '/contracts': '合同管理',
-  '/bills': '账单管理',
-  '/tenants': '租客管理',
-  '/settings': '规则设置',
-};
+/**
+ * 路由到页签标题的映射，按前缀从长到短匹配。
+ *
+ * 同一模块下的详情页共用一个页签，切换详情时只更新 href，不新开页签。
+ */
+const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
+  { prefix: '/rooms/list', title: '房源档案' },
+  { prefix: '/rooms/', title: '房间详情' },
+  { prefix: '/rooms', title: '房源管理' },
+  { prefix: '/projects', title: '项目与楼栋' },
+  { prefix: '/tenants/new', title: '租客登记' },
+  { prefix: '/tenants/', title: '租客详情' },
+  { prefix: '/tenants', title: '租客管理' },
+  { prefix: '/contracts/new', title: '新签合同' },
+  { prefix: '/contracts/', title: '合同详情' },
+  { prefix: '/contracts', title: '合同管理' },
+  { prefix: '/finance/arrears', title: '逾期催收' },
+  { prefix: '/bills/', title: '账单详情' },
+  { prefix: '/bills', title: '账单管理' },
+  { prefix: '/checkouts/new', title: '发起退租' },
+  { prefix: '/checkouts/', title: '退租详情' },
+  { prefix: '/checkouts', title: '退租管理' },
+  { prefix: '/approvals', title: '审批中心' },
+  { prefix: '/settings', title: '规则设置' },
+];
 
-/** 各模块内 `?tab=` 到页签标题的映射；未声明的 tab 归到模块首项。 */
-const MODULE_SUB_TABS: Record<string, Record<string, string>> = {
-  '/bills': {
-    receivable: '应收账单',
-    received: '已收账单',
-    overdue: '逾期账单',
-    deposit: '押金',
-  },
-  '/settings': {
-    project: '项目规则',
-    building: '楼栋规则',
-    room: '房间规则',
-    overdue: '逾期规则',
-  },
-};
+/** 详情页下的动作子页，单独占一个页签。 */
+const SUFFIX_TITLES: Array<{ suffix: string; title: string }> = [
+  { suffix: '/cohabitants', title: '同住人' },
+  { suffix: '/collect', title: '账单收款' },
+  { suffix: '/approval', title: '退租审批' },
+];
 
-function resolveModuleTab(
-  moduleKey: string,
-  sp: URLSearchParams,
-): WorkspaceTab {
-  const subTabs = MODULE_SUB_TABS[moduleKey];
-  if (!subTabs) {
-    return { key: moduleKey, title: MODULE_TITLES[moduleKey] ?? '工作区', href: moduleKey };
-  }
-  const requested = sp.get('tab');
-  const resolved = requested && subTabs[requested] ? requested : Object.keys(subTabs)[0];
-  return {
-    key: `${moduleKey}?tab=${resolved}`,
-    title: subTabs[resolved],
-    href: `${moduleKey}?tab=${resolved}`,
-  };
+function matchesPrefix(pathname: string, prefix: string): boolean {
+  if (pathname === prefix) return true;
+  return pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`);
 }
 
-export function resolveTabForRoute(pathname: string, sp: URLSearchParams): WorkspaceTab | null {
+export function resolveTabForRoute(pathname: string): WorkspaceTab | null {
   if (!pathname || pathname === '/' || pathname.startsWith('/login')) {
     return null;
   }
   if (pathname === '/dashboard') return HOME_TAB;
-  for (const moduleKey of Object.keys(MODULE_TITLES)) {
-    if (pathname === moduleKey || pathname.startsWith(`${moduleKey}/`)) {
-      return resolveModuleTab(moduleKey, sp);
+  for (const item of SUFFIX_TITLES) {
+    if (pathname.endsWith(item.suffix)) {
+      return { key: pathname, title: item.title, href: pathname };
+    }
+  }
+  for (const item of ROUTE_TITLES) {
+    if (matchesPrefix(pathname, item.prefix)) {
+      return { key: item.prefix, title: item.title, href: pathname };
     }
   }
   return { key: pathname, title: '工作区', href: pathname };
@@ -113,11 +114,13 @@ const WorkspaceTabsContext = createContext<WorkspaceTabsContextValue | null>(nul
 function WorkspaceRouteTracker({ onRouteVisit }: { onRouteVisit: (tab: WorkspaceTab) => void }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const query = searchParams.toString();
 
   useEffect(() => {
-    const resolved = resolveTabForRoute(pathname, searchParams);
+    const resolved = resolveTabForRoute(pathname);
     if (resolved) onRouteVisit(resolved);
-  }, [pathname, searchParams, onRouteVisit]);
+    // query 只用来感知 URL 查询串变化，页签标题本身不依赖它。
+  }, [pathname, query, onRouteVisit]);
 
   return null;
 }
