@@ -175,6 +175,18 @@ describe('流程 A：房源整备 → 可租', () => {
     expect(nextRoomStatus({ ...base, status: 'OCCUPIED', monthlyRent: null })).toBe('OCCUPIED');
   });
 
+  it('电费提醒与断电只针对在租房间', () => {
+    // 15-01-01 在租、余额 12.00：低于 20 元要提醒。
+    expect(roomView(room('15-01-01')).electricityLow).toBe(true);
+    expect(roomView(room('15-01-01')).powerCut).toBe(false);
+    // 15-01-04 未配完、余额 0.00：没有用电主体，不该弹提醒也不该标断电。
+    expect(roomView(room(DEMO_ROOM)).electricityLow).toBe(false);
+    expect(roomView(room(DEMO_ROOM)).powerCut).toBe(false);
+    // 15-01-03 在租、余额 85.50：既不提醒也不断电。
+    expect(roomView(room('15-01-03')).electricityLow).toBe(false);
+    expect(roomView(room('15-01-03')).powerCut).toBe(false);
+  });
+
   it('整备动作不改动房间总数与其他房间房态', () => {
     const before = prototypeStore.getState().dataset.rooms;
     const beforeOccupied = before.filter((item) => item.status === 'OCCUPIED').length;

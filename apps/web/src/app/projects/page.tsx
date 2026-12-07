@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { ArrowRight, Building2 } from 'lucide-react';
 import { PageHeader, PendingBadge, SectionCard, StatCard, StatusPill } from '@/components/prototype/ui';
-import { formatArea, formatCount, formatUnitPrice } from '@/prototype/format';
+import { formatArea, formatCount, formatMoney } from '@/prototype/format';
 import { occupancyStats } from '@/prototype/rules';
 import { usePrototypeState } from '@/prototype/store';
 
@@ -52,8 +52,8 @@ export default function ProjectsPage() {
           />
           <StatCard
             label="首批单价区间"
-            value={`${formatUnitPrice(project.firstBatchPriceLow)} ~ ${formatUnitPrice(project.firstBatchPriceHigh)}`}
-            hint="首批 16–18 元/㎡/月"
+            value={`${formatMoney(project.firstBatchPriceLow)} ~ ${formatMoney(project.firstBatchPriceHigh)}`}
+            hint="元/㎡/月，首批 16–18"
           />
           <StatCard
             label="移交日"
@@ -81,7 +81,7 @@ export default function ProjectsPage() {
                     {building.name}
                   </span>
                   {building.archived ? (
-                    <StatusPill tone="neutral">本轮不建档</StatusPill>
+                    <StatusPill tone="neutral">不建档</StatusPill>
                   ) : (
                     <StatusPill tone="info">已建档</StatusPill>
                   )}

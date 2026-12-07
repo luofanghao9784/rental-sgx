@@ -125,13 +125,15 @@ export function roomView(room: Room): RoomView {
   const missingFurnishing = room.furnishing.filter((item) => !item.configured).length;
   const blockReason = roomBlockReason(room);
   const lowBalance = compareMoney(room.electricityBalance, '20.00') < 0;
+  // 电费提醒与断电只针对在租房间：未配完 / 可租的房间没有用电主体，不该弹提醒。
+  const inLease = room.status === 'OCCUPIED';
   return {
     room,
     missingFurnishing,
     blockReason,
     canList: blockReason === null,
-    electricityLow: lowBalance,
-    powerCut: room.status === 'OCCUPIED' && compareMoney(room.electricityBalance, '0.00') === 0,
+    electricityLow: inLease && lowBalance,
+    powerCut: inLease && compareMoney(room.electricityBalance, '0.00') === 0,
   };
 }
 
