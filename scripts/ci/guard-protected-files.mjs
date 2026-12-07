@@ -47,6 +47,8 @@ export function checkProtectedFiles({ changes, bootstrap = false, allowlist = []
     for (const filePath of paths) {
       if (!matchesAny(FROZEN_GLOBS, filePath)) continue;
       if (bootstrap && matchesAny(BOOTSTRAP_FROZEN_ALLOW, filePath)) continue;
+      // 引导模式下，仓库里第一次落地的冻结文件放行；base 上已存在的冻结文件被改动仍然拦截。
+      if (bootstrap && change.status === 'A') continue;
       if (isAllowed(allowlist, filePath, 'frozen-file', today)) continue;
       failures.push(issue('frozen-file', '冻结文件出现改动', filePath, 1));
     }

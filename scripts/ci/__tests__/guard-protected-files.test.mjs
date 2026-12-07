@@ -37,6 +37,34 @@ test('引导模式放过 scripts/ci 和 .github，但不放过统一响应包', 
   assert.equal(blocked.failures.some((item) => item.rule === 'frozen-file'), true);
 });
 
+test('引导模式放行首次新增的冻结文件，但仍然拦住 base 上已存在的冻结文件', () => {
+  const added = checkProtectedFiles({
+    bootstrap: true,
+    changes: [{ path: 'packages/domain-rules/src/money.ts', oldPath: null, status: 'A', hunks: [] }],
+    today: '2026-12-07',
+  });
+  assert.deepEqual(added.failures, []);
+  const modified = checkProtectedFiles({
+    bootstrap: true,
+    changes: [{ path: 'packages/domain-rules/src/money.ts', oldPath: null, status: 'M', hunks: [] }],
+    today: '2026-12-07',
+  });
+  assert.equal(modified.failures.some((item) => item.rule === 'frozen-file'), true);
+  const renamed = checkProtectedFiles({
+    bootstrap: true,
+    changes: [
+      {
+        path: 'packages/domain-rules/src/money.ts',
+        oldPath: 'packages/domain-rules/src/money-old.ts',
+        status: 'R',
+        hunks: [],
+      },
+    ],
+    today: '2026-12-07',
+  });
+  assert.equal(renamed.failures.some((item) => item.rule === 'frozen-file'), true);
+});
+
 test('非引导模式拦截 .github、vitest 配置、eslint 配置和金额工具', () => {
   const result = checkProtectedFiles({
     bootstrap: false,

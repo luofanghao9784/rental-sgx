@@ -135,6 +135,7 @@ test('push 的 before 到 after 会拦住冻结文件', () => {
   const repo = makeRepo();
   try {
     repo.write('README.md', 'base\n');
+    repo.write('apps/api/src/common/http-envelope.ts', 'export const base = true;\n');
     const before = repo.commit('base');
     repo.write('apps/api/src/common/http-envelope.ts', 'export const touched = true;\n');
     const after = repo.commit('after');
