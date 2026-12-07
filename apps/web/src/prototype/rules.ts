@@ -279,8 +279,10 @@ export function occupancyStats(rooms: Room[]): OccupancyStats {
 
 /** 未配完的房间不能招租，返回可读原因。 */
 export function roomBlockReason(room: Room): string | null {
-  if (room.status === 'UNCLEARED' || !room.furnishingCompleted) {
-    const missing = room.furnishing.filter((item) => !item.configured).length;
+  // 房态由「是否配完 + 是否定价」推导，所以不能拿 status 当第一判据：
+  // 配完但未定价的房间 status 仍是未配完，这时要给「未定价」的原因而不是「还差 0 项」。
+  const missing = room.furnishing.filter((item) => !item.configured).length;
+  if (missing > 0 || !room.furnishingCompleted) {
     return `家具家电未配完（还差 ${missing} 项），不可招租`;
   }
   if (room.status === 'OCCUPIED') return '房间已在租，不可重复招租';
