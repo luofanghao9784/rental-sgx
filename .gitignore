@@ -1,0 +1,22 @@
+node_modules/
+.pnpm-store/
+dist/
+.next/
+out/
+coverage/
+.turbo/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+.DS_Store
+# 由 `next typegen` / `next dev` 生成，不入库。
+next-env.d.ts
+# 守护脚本临时工作树与委托令牌
+scripts/ci/.delegation-token
+scripts/ci/.worktree/
+uploads/*
+!uploads/.gitkeep
+# 采集证据与本地截图目录，不入库。
+evidence/

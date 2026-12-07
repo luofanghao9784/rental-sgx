@@ -1,0 +1,46 @@
+name: 工程任务
+description: 登记一条不直接对应业务需求的工程任务（基建、CI、依赖升级、文档、守卫等）。
+title: "[任务] "
+labels: [工程基建]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        业务需求请用「需求条目」表单，本表单只登记工程类任务。
+        提交后会自动打上 `工程基建` 标签；里程碑与优先级请在提交后手动补打。
+  - type: input
+    id: milestone
+    attributes:
+      label: 所属里程碑
+      description: 任务归属的里程碑。
+      placeholder: 例如：M0 原型（2026-12-08）
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 这个任务要解决什么问题，完成后仓库或流程会变成什么样。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围
+      description: 会改动哪些目录 / 文件，以及明确不改哪些。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 可逐条验证的完成标准，例如「pnpm test:guards 全绿」「CI 新增某一步」。
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: 风险与冻结路径
+      description: 是否触及冻结路径（scripts/ci、.github、eslint 配置、脱敏基线、vitest 配置等）；触及的必须先取得负责人批准。
+    validations:
+      required: true

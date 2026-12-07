@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 时光序新系统-交接文档
+    url: https://github.com/luofanghao9784/rental-sgx#readme
+    about: 需求与工程红线的唯一依据，开发前先读一遍。

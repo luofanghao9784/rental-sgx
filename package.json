@@ -1,0 +1,35 @@
+{
+  "name": "rental-sgx",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:generate": "pnpm --filter @sgx/api run db:generate",
+    "db:migrate": "pnpm --filter @sgx/api exec prisma migrate dev",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm --filter @sgx/domain-rules test && pnpm --filter @sgx/web test && pnpm --filter @sgx/api test",
+    "test:guards": "node --test scripts/ci/__tests__ && node --test scripts/test-integrity/__tests__",
+    "guards": "node scripts/ci/run-guards.mjs",
+    "build": "pnpm --filter @sgx/domain-rules build && pnpm --filter @sgx/api build && pnpm --filter @sgx/web build",
+    "dev": "pnpm --filter @sgx/web dev",
+    "dev:web": "pnpm --filter @sgx/web dev",
+    "dev:api": "pnpm --filter @sgx/api dev"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "3",
+    "@types/node": "^22.10.0",
+    "eslint": "9",
+    "eslint-config-next": "15.5.29",
+    "globals": "15",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "8",
+    "vitest": "^3.0.5"
+  }
+}

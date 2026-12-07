@@ -1,0 +1,4 @@
+{
+  "description": "apps/api/src 里字符串字面量 '***' / \"***\" 以及 '*'.repeat(3) / \"*\".repeat(3) 的现状数量。不含测试、不含注释、不含模板正文。时光序要求手机号 / 证件号 / 姓名只能走 packages/domain-rules/src/masked-placeholder.ts 的统一脱敏工具函数，因此基线从空开始：任何新出现的星号字面量都会被守卫拦住。数量只允许下降；下降时请同步下调本文件，但下调本身要先合入 main，因为基线属于 scripts/ci，受冻结保护。",
+  "files": {}
+}

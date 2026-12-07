@@ -1,0 +1,61 @@
+name: 缺陷报告
+description: 登记时光序保租房系统的一个缺陷，写清复现步骤、预期与实际结果。
+title: "[缺陷] "
+labels: [缺陷]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        涉及金额、账期、权限或数据对错的缺陷请打 `P0` 或 `P1`，并说明影响范围。
+        截图里如果包含手机号、证件号、姓名等个人信息，请先脱敏再贴；不要贴真实个人数据。
+  - type: input
+    id: milestone
+    attributes:
+      label: 所属里程碑
+      description: 缺陷归属的里程碑。
+      placeholder: 例如：M0 原型（2026-12-08）
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      description: 分支 / 提交号、页面或接口路径、账号类型（不要写账号密码）。
+      placeholder: 例如：feat/1-repo-bootstrap @ abc1234，/dashboard，运营账号。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 按顺序写清每一步操作。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      description: 按需求文档或业务规则应该出现什么。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 实际出现了什么；涉及金额请写出具体数值与口径。
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响范围
+      description: 影响哪些页面 / 接口 / 数据，是否影响金额、账期、权限或租户隔离。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 贴报错信息或截图；没有则写「无」。日志里不要包含 token 或真实个人数据。
+    validations:
+      required: false
