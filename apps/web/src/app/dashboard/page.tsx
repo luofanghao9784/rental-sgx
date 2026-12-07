@@ -2,8 +2,17 @@
 
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { PageHeader, SectionCard, StatusPill } from '@/components/prototype/ui';
+import {
+  PageHeader,
+  PendingBadge,
+  SectionCard,
+  StatCard,
+  StatusPill,
+} from '@/components/prototype/ui';
+import { formatArea, formatCount, formatMoney, formatOccupancy, formatUnitPrice } from '@/prototype/format';
 import { roleName } from '@/prototype/role';
+import { sumAmounts } from '@/prototype/rules';
+import { billViews, occupancy } from '@/prototype/selectors';
 import { usePrototypeState } from '@/prototype/store';
 
 interface FlowCard {
@@ -62,7 +71,11 @@ const GREYED = [
 ];
 
 export default function DashboardPage() {
-  const { role, today } = usePrototypeState();
+  const { role, today, dataset } = usePrototypeState();
+  const stats = occupancy(dataset);
+  const overdueViews = billViews(dataset.bills, today).filter((view) => view.state === 'OVERDUE');
+  const overdueFee = sumAmounts(overdueViews.map((view) => ({ amount: view.lateFeeAmount })));
+  const pendingCheckouts = dataset.checkouts.filter((item) => item.status !== 'REFUNDED');
 
   return (
     <div className="flex flex-col gap-4">
@@ -77,6 +90,82 @@ export default function DashboardPage() {
         }
         badges={<StatusPill tone="info">原型演示</StatusPill>}
       />
+
+      <SectionCard
+        title="房源与出租率"
+        extra={<PendingBadge label="出租率口径待确认" />}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <StatCard label="房间总数" value={formatCount(stats.total)} hint="2 栋 × 28 层 × 8 间" testId="stat-total" />
+          <StatCard label="已配完" value={formatCount(stats.cleared)} hint="可租 + 在租" testId="stat-cleared" />
+          <StatCard label="在租" value={formatCount(stats.occupied)} testId="stat-occupied" />
+          <StatCard label="空置（可租）" value={formatCount(stats.available)} testId="stat-available" />
+          <StatCard label="未配完" value={formatCount(stats.uncleared)} testId="stat-uncleared" />
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <StatCard
+            label="出租率口径 A（在租 / 已配完）"
+            value={formatOccupancy(stats.occupied, stats.cleared)}
+            hint={`${stats.occupied} / ${stats.cleared}`}
+            pending
+            testId="stat-rate-a"
+          />
+          <StatCard
+            label="出租率口径 B（在租 / 房间总数）"
+            value={formatOccupancy(stats.occupied, stats.total)}
+            hint={`${stats.occupied} / ${stats.total}`}
+            pending
+            testId="stat-rate-b"
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="项目口径">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard label="项目" value={dataset.project.name} hint={dataset.project.city} />
+          <StatCard
+            label="委托协议建筑面积"
+            value={formatArea(dataset.project.contractedArea)}
+            hint="独立字段，不等于房间面积之和"
+          />
+          <StatCard
+            label="首批单价区间"
+            value={`${formatUnitPrice(dataset.project.firstBatchPriceLow)} ~ ${formatUnitPrice(
+              dataset.project.firstBatchPriceHigh,
+            )}`}
+          />
+          <StatCard
+            label="供电局电价"
+            value="—"
+            hint="拍板项 P-4 未给"
+            pending
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="今日待办">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <StatCard
+            label="逾期账单"
+            value={formatCount(overdueViews.length)}
+            hint={`违约金合计 ¥${formatMoney(overdueFee)}`}
+            testId="stat-overdue"
+          />
+          <StatCard
+            label="未完结退租单"
+            value={formatCount(pendingCheckouts.length)}
+            hint="含换房单"
+            testId="stat-checkouts"
+          />
+          <StatCard
+            label="备案待录入"
+            value={formatCount(
+              dataset.contracts.filter((contract) => contract.filingStatus === '待录入').length,
+            )}
+            hint="新签合同签约后进入待录入"
+          />
+        </div>
+      </SectionCard>
 
       <SectionCard title="五条关键流程" extra={<span className="text-[11.5px] text-[#8b8fa3]">点卡片进入对应模块</span>}>
         <div className="grid gap-3 lg:grid-cols-2">

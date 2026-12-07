@@ -46,8 +46,12 @@ export interface Room {
   listedUnitPrice: string | null;
   /** 评估租金：拍板项 P-3，留占位。 */
   assessedRent: string | null;
+  /** 算例单价：只有算例房间有值，用于复现 75.00 ㎡ × 16.00 = 1200.00；页面必须标「待确认」。 */
+  exampleUnitPrice: string | null;
   /** 月租：只有配完并定价后才有值。 */
   monthlyRent: string | null;
+  /** 电费余额：低于 20 元提醒三次，用完断电。 */
+  electricityBalance: string;
   status: RoomStatus;
   furnishing: FurnitureItem[];
   furnishingCompleted: boolean;
