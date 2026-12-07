@@ -30,6 +30,7 @@ import type {
   Bill,
   BillItem,
   Checkout,
+  Cohabitant,
   Contract,
   PrototypeDataset,
   Room,
@@ -260,4 +261,53 @@ export function checkoutView(
     refundBlockedReason,
     canAct: canActOnNode(checkout.approvals, role),
   };
+}
+
+/** 一家庭一间：同一户口本户主页下仍在租的房间。 */
+export interface HouseholdLease {
+  contractId: string;
+  roomId: string;
+  tenantId: string;
+  tenantLabel: string;
+  startDate: string;
+  endDate: string;
+}
+
+export function householdLeases(
+  dataset: PrototypeDataset,
+  householdId: string,
+): HouseholdLease[] {
+  const tenantIds = new Set(
+    dataset.tenants.filter((tenant) => tenant.householdId === householdId).map((tenant) => tenant.id),
+  );
+  return dataset.contracts
+    .filter((contract) => tenantIds.has(contract.tenantId) && contract.status !== 'TERMINATED')
+    .map((contract) => {
+      const tenant = dataset.tenants.find((item) => item.id === contract.tenantId);
+      return {
+        contractId: contract.id,
+        roomId: contract.roomId,
+        tenantId: contract.tenantId,
+        tenantLabel: tenant ? tenant.label : contract.tenantId,
+        startDate: contract.startDate,
+        endDate: contract.endDate,
+      };
+    });
+}
+
+/** 证件号是否已被占用（承租人或同住人）。返回占用方描述，null 表示未占用。 */
+export function idCardHolder(
+  dataset: PrototypeDataset,
+  idCard: string,
+): { kind: 'tenant' | 'cohabitant'; label: string } | null {
+  const tenant = dataset.tenants.find((item) => item.idCard === idCard);
+  if (tenant) return { kind: 'tenant', label: tenant.label };
+  const cohabitant = dataset.cohabitants.find((item) => item.idCard === idCard);
+  if (cohabitant) return { kind: 'cohabitant', label: `同住人（${cohabitant.relation}）` };
+  return null;
+}
+
+/** 某租客的同住人列表。 */
+export function cohabitantsOf(dataset: PrototypeDataset, tenantId: string): Cohabitant[] {
+  return dataset.cohabitants.filter((item) => item.tenantId === tenantId);
 }
