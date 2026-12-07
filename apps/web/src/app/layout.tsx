@@ -1,7 +1,10 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import './globals.css';
 import { AppShell } from '@/components/app-shell';
 import { AuthProvider } from '@/components/auth-provider';
+import { PrototypeTodaySync } from '@/components/prototype/prototype-today-sync';
+import { NoticeBar } from '@/components/prototype/ui';
 import { WorkspaceTabsProvider } from '@/components/workspace-tabs-provider';
 
 export const metadata: Metadata = {
@@ -15,7 +18,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="mw-workspace-bg">
         <AuthProvider>
           <WorkspaceTabsProvider>
-            <AppShell>{children}</AppShell>
+            <Suspense fallback={null}>
+              <PrototypeTodaySync />
+            </Suspense>
+            <AppShell>
+              <NoticeBar />
+              {children}
+            </AppShell>
           </WorkspaceTabsProvider>
         </AuthProvider>
       </body>
