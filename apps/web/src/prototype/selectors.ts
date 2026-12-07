@@ -6,7 +6,7 @@
  */
 import { maskPerson } from '@sgx/domain-rules/masking';
 import { addMoney, compareMoney, subMoney } from '@sgx/domain-rules/money';
-import { diffDays, type DateStr } from './date';
+import { diffDays, isOnOrBefore, type DateStr } from './date';
 import {
   type BillState,
   type OccupancyStats,
@@ -210,6 +210,9 @@ export function checkoutView(
   let lateFeeTotal = '0.00';
   if (contract) {
     for (const bill of billsOfContract(dataset, contract.id)) {
+      // 退租结算只算已到交费日的欠费：还没到交费日的后续账期不构成欠费，
+      // 否则换房 / 提前退租时会把未来账期错当成欠费。
+      if (!isOnOrBefore(bill.dueDate, today)) continue;
       const view = billView(bill, today);
       if (compareMoney(view.debt, '0.00') <= 0) continue;
       const rentDue = sumAmounts(bill.baseItems);
