@@ -72,19 +72,19 @@ export default function ArrearsPage() {
               <tbody>
                 {overdue.map((view) => (
                   <tr key={view.bill.id} data-testid={`arrears-row-${view.bill.id}`}>
-                    <td className="font-medium text-[#191b2e]">{view.bill.id}</td>
+                    <td className="font-medium text-mw-ink">{view.bill.id}</td>
                     <td>
                       <Link
                         href={`/contracts/${view.bill.contractId}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {view.bill.contractId}
                       </Link>
                     </td>
-                    <td className="text-[#4f5368]">{view.bill.roomId}</td>
-                    <td className="text-[#4f5368]">{tenantLabel(view.bill.tenantId)}</td>
-                    <td className="tabular-nums text-[#4f5368]">{view.bill.dueDate}</td>
-                    <td className="tabular-nums text-[#a92a2a]" data-testid={`arrears-days-${view.bill.id}`}>
+                    <td className="text-mw-ink2">{view.bill.roomId}</td>
+                    <td className="text-mw-ink2">{tenantLabel(view.bill.tenantId)}</td>
+                    <td className="tabular-nums text-mw-ink2">{view.bill.dueDate}</td>
+                    <td className="tabular-nums text-mw-dangerInk" data-testid={`arrears-days-${view.bill.id}`}>
                       {view.overdueDays} 天
                     </td>
                     <td className="text-right">
@@ -107,14 +107,14 @@ export default function ArrearsPage() {
                       <div className="flex items-center gap-2">
                         <Link
                           href={`/bills/${view.bill.id}/collect`}
-                          className="inline-flex items-center gap-1 text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                          className="inline-flex items-center gap-1 text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           <Banknote className="h-3.5 w-3.5" />
                           收款
                         </Link>
                         <Link
                           href={`/bills/${view.bill.id}`}
-                          className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           详情
                         </Link>

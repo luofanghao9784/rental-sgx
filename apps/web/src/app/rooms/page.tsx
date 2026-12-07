@@ -51,12 +51,17 @@ export default function RoomsOverviewPage() {
       />
 
       <SectionCard title="本楼栋房态">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <StatCard label="房间总数" value={formatCount(stats.total)} testId="rooms-total" />
           <StatCard label="已配完" value={formatCount(stats.cleared)} hint="可租 + 在租" testId="rooms-cleared" />
           <StatCard label="在租" value={formatCount(stats.occupied)} testId="rooms-occupied" />
           <StatCard label="可租" value={formatCount(stats.available)} testId="rooms-available" />
-          <StatCard label="未配完" value={formatCount(stats.uncleared)} testId="rooms-uncleared" />
+          <StatCard
+            label="未配完"
+            value={formatCount(stats.uncleared)}
+            testId="rooms-uncleared"
+            className="col-span-2 lg:col-span-1"
+          />
         </div>
       </SectionCard>
 
@@ -92,8 +97,8 @@ export default function RoomsOverviewPage() {
                 data-testid={`floor-${row}`}
                 className={`h-7 w-12 shrink-0 rounded-[6px] text-[11.5px] tabular-nums transition-colors ${
                   row === floor
-                    ? 'bg-[#e4eeff] font-semibold text-[#185bb1]'
-                    : 'text-[#8b8fa3] hover:bg-[#f2f5fb] hover:text-[#191b2e]'
+                    ? 'bg-mw-selectedBg font-semibold text-mw-selectedText'
+                    : 'text-mw-ink3 hover:bg-mw-surfaceMuted hover:text-mw-ink'
                 }`}
               >
                 {row} 层
@@ -123,7 +128,7 @@ export default function RoomsOverviewPage() {
 
       <SectionCard
         title={`${currentBuilding?.name ?? ''} · ${floor} 层`}
-        extra={<span className="text-[11.5px] text-[#8b8fa3]">共 {floorRooms.length} 间</span>}
+        extra={<span className="text-[11.5px] text-mw-ink3">共 {floorRooms.length} 间</span>}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {floorRooms.map((room) => {
@@ -136,20 +141,20 @@ export default function RoomsOverviewPage() {
                 className="mw-card mw-room-card flex flex-col gap-2 p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="tabular-nums text-[14px] font-semibold text-[#191b2e]">{room.id}</span>
+                  <span className="tabular-nums text-[14px] font-semibold text-mw-ink">{room.id}</span>
                   <RoomStatusPill status={room.status} />
                 </div>
                 <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[12px]">
-                  <dt className="text-[#8b8fa3]">户型</dt>
-                  <dd className="text-[#191b2e]">{room.layout}</dd>
-                  <dt className="text-[#8b8fa3]">面积</dt>
-                  <dd className="tabular-nums text-[#191b2e]">{formatArea(room.area)}</dd>
-                  <dt className="text-[#8b8fa3]">月租</dt>
-                  <dd className="tabular-nums text-[#191b2e]">
+                  <dt className="text-mw-ink3">户型</dt>
+                  <dd className="text-mw-ink">{room.layout}</dd>
+                  <dt className="text-mw-ink3">面积</dt>
+                  <dd className="tabular-nums text-mw-ink">{formatArea(room.area)}</dd>
+                  <dt className="text-mw-ink3">月租</dt>
+                  <dd className="tabular-nums text-mw-ink">
                     {room.monthlyRent ? `¥${formatMoney(room.monthlyRent)}` : '未定价'}
                   </dd>
-                  <dt className="text-[#8b8fa3]">电费余额</dt>
-                  <dd className="tabular-nums text-[#191b2e]">¥{formatMoney(room.electricityBalance)}</dd>
+                  <dt className="text-mw-ink3">电费余额</dt>
+                  <dd className="tabular-nums text-mw-ink">¥{formatMoney(room.electricityBalance)}</dd>
                 </dl>
                 {view.missingFurnishing > 0 ? (
                   <StatusPill tone="warning">家具家电还差 {view.missingFurnishing} 项</StatusPill>

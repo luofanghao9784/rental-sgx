@@ -6,6 +6,9 @@ import { MwSelect } from '@/components/mw-select';
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const;
 
+const navBtn =
+  'flex h-7 w-7 items-center justify-center rounded-[4px] border border-mw-border bg-white text-mw-ink2 transition-colors hover:border-mw-borderStrong hover:bg-mw-surfaceMuted disabled:cursor-not-allowed disabled:opacity-40';
+
 export function QftPagination({
   page,
   pageSize,
@@ -59,14 +62,14 @@ export function QftPagination({
   };
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[#e8eef5] bg-[#fafbfd] px-3.5 py-1.5 text-[12px] text-[#4f5368]">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-mw-line bg-mw-surfaceSubtle px-4 py-2 text-[12px] text-mw-ink2">
       <div className="min-w-0 flex-1 truncate">{leftSummary}</div>
 
       <div className="flex flex-wrap items-center gap-2 tabular-nums">
-        {rightMeta && <span className="text-[#526077]">{rightMeta}</span>}
-        <span className="text-[#647189]">
-          第 <strong className="font-semibold text-[#191b2e]">{safePage}</strong> 页/共{' '}
-          <strong className="font-semibold text-[#191b2e]">{total}</strong> 条
+        {rightMeta && <span className="text-mw-ink2">{rightMeta}</span>}
+        <span className="text-mw-ink3">
+          第 <strong className="font-semibold text-mw-ink">{safePage}</strong> 页/共{' '}
+          <strong className="font-semibold text-mw-ink">{total}</strong> 条
         </span>
 
         <MwSelect
@@ -87,14 +90,7 @@ export function QftPagination({
         </MwSelect>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            disabled={safePage <= 1}
-            onClick={() => onPageChange(1)}
-            aria-label="首页"
-            title="首页"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[#dce4ec] bg-white text-[#526077] hover:bg-[#f2f5fb] disabled:opacity-40"
-          >
+          <button type="button" disabled={safePage <= 1} onClick={() => onPageChange(1)} aria-label="首页" title="首页" className={navBtn}>
             <ChevronsLeft className="h-3.5 w-3.5" />
           </button>
           <button
@@ -102,13 +98,13 @@ export function QftPagination({
             disabled={safePage <= 1}
             onClick={() => onPageChange(safePage - 1)}
             aria-label="上一页"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[#dce4ec] bg-white text-[#526077] hover:bg-[#f2f5fb] disabled:opacity-40"
+            className={navBtn}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </button>
           {pageNumbers.map((item, idx) =>
             item === 'ellipsis' ? (
-              <span key={`e-${idx}`} className="px-1 text-[#8b8fa3]">
+              <span key={`e-${idx}`} className="px-1 text-mw-ink3">
                 ...
               </span>
             ) : (
@@ -117,10 +113,10 @@ export function QftPagination({
                 type="button"
                 onClick={() => onPageChange(item)}
                 aria-current={item === safePage ? 'page' : undefined}
-                className={`h-7 min-w-[28px] rounded-[6px] border px-1.5 text-[12px] font-medium transition ${
+                className={`h-7 min-w-[28px] rounded-[4px] border px-1.5 text-[12px] font-medium tabular-nums transition-colors ${
                   item === safePage
-                    ? 'border-[#245ce5] bg-[#245ce5] text-white'
-                    : 'border-[#dce4ec] bg-white text-[#4f5368] hover:bg-[#f2f5fb]'
+                    ? 'border-mw-cobalt bg-mw-cobalt text-white'
+                    : 'border-mw-border bg-white text-mw-ink2 hover:border-mw-borderStrong hover:bg-mw-surfaceMuted'
                 }`}
               >
                 {item}
@@ -132,7 +128,7 @@ export function QftPagination({
             disabled={safePage >= totalPages}
             onClick={() => onPageChange(safePage + 1)}
             aria-label="下一页"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[#dce4ec] bg-white text-[#526077] hover:bg-[#f2f5fb] disabled:opacity-40"
+            className={navBtn}
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
@@ -142,26 +138,23 @@ export function QftPagination({
             onClick={() => onPageChange(totalPages)}
             aria-label="末页"
             title="末页"
-            className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[#dce4ec] bg-white text-[#526077] hover:bg-[#f2f5fb] disabled:opacity-40"
+            className={navBtn}
           >
             <ChevronsRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
         <form onSubmit={handleJump} className="flex items-center gap-1">
-          <span className="text-[#647189]">前往</span>
+          <span className="text-mw-ink3">前往</span>
           <input
             type="text"
             value={jumpInput}
             onChange={(e) => setJumpInput(e.target.value)}
             placeholder={String(safePage)}
-            className="h-7 w-11 rounded-[6px] border border-[#dce4ec] px-1.5 text-center font-mono text-[12px] focus:border-[#245ce5] focus:outline-none"
+            className="mw-input h-7 w-12 px-1.5 text-center text-[12px]"
           />
-          <span className="text-[#647189]">页</span>
-          <button
-            type="submit"
-            className="mw-btn-secondary h-7 px-2 text-[11.5px]"
-          >
+          <span className="text-mw-ink3">页</span>
+          <button type="submit" className="mw-btn mw-btn-secondary h-7 px-2 text-[11.5px]">
             确认
           </button>
         </form>

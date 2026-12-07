@@ -56,9 +56,9 @@ export default function TenantListPage() {
       />
 
       <div className="mw-card flex flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#e8eef5] p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-mw-line p-3">
           <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8b8fa3]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-mw-ink3" />
             <input
               type="search"
               value={keyword}
@@ -83,7 +83,7 @@ export default function TenantListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-[#8b8fa3]" data-testid="tenant-filter-total">
+          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="tenant-filter-total">
             命中 {formatCount(filtered.length)} 人
           </span>
         </div>
@@ -116,36 +116,36 @@ export default function TenantListPage() {
                   const cohabitants = cohabitantsOf(dataset, tenant.id);
                   return (
                     <tr key={tenant.id} data-testid={`tenant-row-${tenant.id}`}>
-                      <td className="font-medium text-[#191b2e]">{tenant.label}</td>
-                      <td className="text-[#191b2e]">{masked.name}</td>
-                      <td className="tabular-nums text-[#4f5368]">{masked.idCard}</td>
-                      <td className="tabular-nums text-[#4f5368]">{masked.phone}</td>
+                      <td className="font-medium text-mw-ink">{tenant.label}</td>
+                      <td className="text-mw-ink">{masked.name}</td>
+                      <td className="tabular-nums text-mw-ink2">{masked.idCard}</td>
+                      <td className="tabular-nums text-mw-ink2">{masked.phone}</td>
                       <td>
                         <TenantStagePill stage={tenant.stage} />
                       </td>
-                      <td className="text-[#4f5368]">{tenant.householdId}</td>
+                      <td className="text-mw-ink2">{tenant.householdId}</td>
                       <td>
                         {leases.length === 0 ? (
-                          <span className="text-[#8b8fa3]">无</span>
+                          <span className="text-mw-ink3">无</span>
                         ) : (
                           <StatusPill tone="info">
                             {leases.map((lease) => lease.roomId).join('、')}
                           </StatusPill>
                         )}
                       </td>
-                      <td className="tabular-nums text-[#4f5368]">{cohabitants.length} 人</td>
-                      <td className="tabular-nums text-[#4f5368]">{tenant.createdAt}</td>
+                      <td className="tabular-nums text-mw-ink2">{cohabitants.length} 人</td>
+                      <td className="tabular-nums text-mw-ink2">{tenant.createdAt}</td>
                       <td>
                         <div className="flex items-center gap-2">
                           <Link
                             href={`/tenants/${tenant.id}`}
-                            className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                            className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                           >
                             查看
                           </Link>
                           <Link
                             href={`/tenants/${tenant.id}/cohabitants`}
-                            className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                            className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                           >
                             同住人
                           </Link>

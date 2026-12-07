@@ -125,13 +125,13 @@ export default function CheckoutDetailPage() {
           <Field label="合同">
             <Link
               href={`/contracts/${checkout.contractId}`}
-              className="text-[#245ce5] hover:text-[#1949c7]"
+              className="text-mw-cobalt hover:text-mw-cobaltHover"
             >
               {checkout.contractId}
             </Link>
           </Field>
           <Field label="房间">
-            <Link href={`/rooms/${checkout.roomId}`} className="text-[#245ce5] hover:text-[#1949c7]">
+            <Link href={`/rooms/${checkout.roomId}`} className="text-mw-cobalt hover:text-mw-cobaltHover">
               {checkout.roomId}
             </Link>
           </Field>
@@ -260,7 +260,7 @@ export default function CheckoutDetailPage() {
                 提交验房
               </button>
               {canInspect ? null : (
-                <span className="text-[12px] text-[#a92a2a]" data-testid="checkout-inspection-locked">
+                <span className="text-[12px] text-mw-dangerInk" data-testid="checkout-inspection-locked">
                   验房由租赁负责人执行，当前角色是「{roleName(role)}」，到 /login 切换。
                 </span>
               )}
@@ -268,7 +268,7 @@ export default function CheckoutDetailPage() {
           </>
         ) : (
           <>
-            <p className="mb-3 text-[12px] text-[#4f5368]">
+            <p className="mb-3 text-[12px] text-mw-ink2">
               验房日 {inspection?.at} · 结论：{inspection?.conclusion}
             </p>
             <div className="overflow-x-auto">
@@ -285,9 +285,9 @@ export default function CheckoutDetailPage() {
                 <tbody>
                   {(inspection?.items ?? []).map((item) => (
                     <tr key={item.name} data-testid={`checkout-inspection-item-${item.name}`}>
-                      <td className="font-medium text-[#191b2e]">{item.name}</td>
-                      <td className="text-[#4f5368]">{item.category}</td>
-                      <td className="tabular-nums text-[#4f5368]">{item.quantity}</td>
+                      <td className="font-medium text-mw-ink">{item.name}</td>
+                      <td className="text-mw-ink2">{item.category}</td>
+                      <td className="tabular-nums text-mw-ink2">{item.quantity}</td>
                       <td>
                         <StatusPill tone={item.status === '损坏' ? 'danger' : 'success'}>
                           {item.status}
@@ -301,7 +301,7 @@ export default function CheckoutDetailPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-[#e8eef5] pt-3 text-[12.5px] text-[#4f5368]">
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-mw-line pt-3 text-[12.5px] text-mw-ink2">
               <span>
                 清洁费 <Money value={view.cleaning} testId="checkout-cleaning" />
               </span>
@@ -334,7 +334,7 @@ export default function CheckoutDetailPage() {
                 <Money value={view.damage} testId="checkout-damage" />
               </Field>
             </dl>
-            <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#4f5368]">
+            <ul className="flex flex-col gap-1.5 text-[12.5px] text-mw-ink2">
               {view.settlement.lines.map((line) => (
                 <li key={line.kind} className="flex items-center justify-between gap-3">
                   <span>{line.label}</span>
@@ -346,8 +346,8 @@ export default function CheckoutDetailPage() {
                 <Money value={view.settlement.electricityBalance} />
               </li>
             </ul>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#e8eef5] pt-3">
-              <span className="text-[13px] font-medium text-[#191b2e]">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-mw-line pt-3">
+              <span className="text-[13px] font-medium text-mw-ink">
                 应退 = 押金 − 扣款合计 + 电费余额
               </span>
               <Money
@@ -357,12 +357,12 @@ export default function CheckoutDetailPage() {
               />
             </div>
             {view.settlement.topUp !== '0.00' ? (
-              <p className="mt-2 text-[12px] text-[#a92a2a]" data-testid="checkout-top-up">
+              <p className="mt-2 text-[12px] text-mw-dangerInk" data-testid="checkout-top-up">
                 扣款超过押金，转成应补 {formatMoney(view.settlement.topUp)} 元，补足截止{' '}
                 {view.settlement.topUpDeadline}。
               </p>
             ) : null}
-            <p className="mt-2 text-[12px] text-[#4f5368]">
+            <p className="mt-2 text-[12px] text-mw-ink2">
               退款截止 = 验房日 + 7 天 = {view.settlement.refundDeadline}。
             </p>
           </>
@@ -388,31 +388,31 @@ export default function CheckoutDetailPage() {
             <tbody>
               {view.approvals.map((node) => (
                 <tr key={node.node} data-testid={`checkout-approval-node-${node.node}`}>
-                  <td className="font-medium text-[#191b2e]">{node.node}</td>
-                  <td className="text-[#4f5368]">{node.name}</td>
-                  <td className="text-[#4f5368]">{roleName(node.role)}</td>
+                  <td className="font-medium text-mw-ink">{node.node}</td>
+                  <td className="text-mw-ink2">{node.name}</td>
+                  <td className="text-mw-ink2">{roleName(node.role)}</td>
                   <td>
                     <ApprovalNodePill
                       node={node}
                       testId={`checkout-approval-pill-${node.node}`}
                     />
                   </td>
-                  <td className="text-[#4f5368]">{node.actor ?? '—'}</td>
-                  <td className="tabular-nums text-[#4f5368]">{node.at ?? '—'}</td>
-                  <td className="text-[#4f5368]">{node.opinion ?? '—'}</td>
+                  <td className="text-mw-ink2">{node.actor ?? '—'}</td>
+                  <td className="tabular-nums text-mw-ink2">{node.at ?? '—'}</td>
+                  <td className="text-mw-ink2">{node.opinion ?? '—'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[12px] text-[#4f5368]">
+        <p className="mt-3 text-[12px] text-mw-ink2">
           当前节点：{view.currentNode ? view.currentNode.name : '全部通过'}。
         </p>
       </SectionCard>
 
       <SectionCard title="退款" testId="checkout-refund-card">
         {checkout.refund ? (
-          <p className="text-[12.5px] text-[#1b7a45]" data-testid="checkout-refund-done">
+          <p className="text-[12.5px] text-mw-successInk" data-testid="checkout-refund-done">
             已退款 <Money value={checkout.refund.amount} /> · {checkout.refund.at} ·{' '}
             {checkout.refund.operator} · 账户 {checkout.refund.account}
           </p>
@@ -429,13 +429,13 @@ export default function CheckoutDetailPage() {
               确认退款
             </button>
             {view.refundBlockedReason ? (
-              <span className="text-[12px] text-[#a92a2a]" data-testid="checkout-refund-blocked">
+              <span className="text-[12px] text-mw-dangerInk" data-testid="checkout-refund-blocked">
                 {view.refundBlockedReason}
               </span>
             ) : role === 'FINANCE' ? (
-              <span className="text-[12px] text-[#1b7a45]">审批已全部通过，可退款。</span>
+              <span className="text-[12px] text-mw-successInk">审批已全部通过，可退款。</span>
             ) : (
-              <span className="text-[12px] text-[#a92a2a]" data-testid="checkout-refund-locked">
+              <span className="text-[12px] text-mw-dangerInk" data-testid="checkout-refund-locked">
                 退款由财务执行，当前角色是「{roleName(role)}」，到 /login 切换。
               </span>
             )}
@@ -460,10 +460,10 @@ export default function CheckoutDetailPage() {
               />
             </Field>
           </dl>
-          <p className="mb-2 text-[12px] text-[#4f5368]">
+          <p className="mb-2 text-[12px] text-mw-ink2">
             换房服务费恒为 0.00；余额转用与实际收款分两块记账，换房单不做退款。
           </p>
-          <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#4f5368]">
+          <ul className="flex flex-col gap-1.5 text-[12.5px] text-mw-ink2">
             {checkout.exchange.carryOver.map((line) => (
               <li key={line.label} className="flex items-center justify-between gap-3">
                 <span>余额转用 · {line.label}</span>
