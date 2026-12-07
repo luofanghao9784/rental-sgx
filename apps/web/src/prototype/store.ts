@@ -4,7 +4,7 @@
  * 底座阶段只有三个可写维度：基准「今天」、当前角色、操作提示。
  * 业务写操作在后续模块按需追加，一律通过这里的 action 修改，不允许页面直接改数据集。
  */
-import { EMPTY_DATASET } from './dataset';
+import { createPrototypeDataset } from './dataset';
 import { DEFAULT_ROLE, type RoleKey } from './role';
 import { createStore, useStoreState } from './store-core';
 import type { PrototypeDataset } from './types';
@@ -28,7 +28,7 @@ const store = createStore<PrototypeState>({
   today: DEFAULT_TODAY,
   role: DEFAULT_ROLE,
   notice: null,
-  dataset: EMPTY_DATASET,
+  dataset: createPrototypeDataset(),
 });
 
 export const prototypeStore = store;
@@ -55,6 +55,6 @@ export function resetDemo(): void {
     today: DEFAULT_TODAY,
     role: DEFAULT_ROLE,
     notice: { tone: 'info', text: '演示数据已重置到初始状态' },
-    dataset: EMPTY_DATASET,
+    dataset: createPrototypeDataset(),
   }));
 }
