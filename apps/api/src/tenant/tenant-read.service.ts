@@ -4,11 +4,12 @@ import { maskPerson } from '@sgx/domain-rules/masking';
 import { decryptPii } from '../auth/auth-crypto';
 import { paginated } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
+import {
+  emptyHouseholdOccupancy,
+  loadHouseholdOccupancy,
+  type HouseholdOccupancyView,
+} from './tenant-occupancy';
 import type { TenantListQuery } from './tenant.schemas';
-
-const ACTIVE_CONTRACT_STATUSES = ['ACTIVE', 'RENEWED'] as const;
-
-export interface HouseholdOccupancyView { hasActiveLease: boolean; activeContractIds: string[] }
 
 export interface TenantListItemView {
   id: string; projectId: string; archiveLabel: string; stage: TenantQualificationStage;
@@ -46,33 +47,11 @@ export class TenantReadService {
       }),
       this.prisma.tenant.count({ where }),
     ]);
-    const occupancy = await this.loadHouseholdOccupancy([...new Set(rows.map((row) => row.householdId))]);
+    const occupancy = await loadHouseholdOccupancy(this.prisma, [...new Set(rows.map((row) => row.householdId))]);
     const items = rows.map((row) =>
-      this.toView(row, occupancy.get(row.householdId) ?? { hasActiveLease: false, activeContractIds: [] }),
+      this.toView(row, occupancy.get(row.householdId) ?? emptyHouseholdOccupancy()),
     );
     return paginated(items, query.page, query.pageSize, total);
-  }
-
-  private async loadHouseholdOccupancy(householdIds: string[]): Promise<Map<string, HouseholdOccupancyView>> {
-    const occupancy = new Map<string, HouseholdOccupancyView>();
-    if (householdIds.length === 0) return occupancy;
-    const members = await this.prisma.tenant.findMany({
-      where: { householdId: { in: householdIds } },
-      select: { id: true, householdId: true },
-    });
-    if (members.length === 0) return occupancy;
-    const householdByTenantId = new Map(members.map((member) => [member.id, member.householdId] as const));
-    const contracts = await this.prisma.contract.findMany({
-      where: { tenantRefId: { in: [...householdByTenantId.keys()] }, status: { in: [...ACTIVE_CONTRACT_STATUSES] } },
-      select: { id: true, tenantRefId: true },
-    });
-    for (const contract of contracts) {
-      const householdId = householdByTenantId.get(contract.tenantRefId);
-      if (!householdId) continue;
-      const current = occupancy.get(householdId) ?? { hasActiveLease: false, activeContractIds: [] };
-      occupancy.set(householdId, { hasActiveLease: true, activeContractIds: [...current.activeContractIds, contract.id] });
-    }
-    return occupancy;
   }
 
   private toView(row: TenantListRow, householdOccupancy: HouseholdOccupancyView): TenantListItemView {
