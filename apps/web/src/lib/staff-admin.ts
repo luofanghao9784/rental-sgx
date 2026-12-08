@@ -45,11 +45,18 @@ export function isStaffRoleCode(value: string): value is StaffRoleCode {
   return (STAFF_ROLE_CODES as readonly string[]).includes(value);
 }
 
-export function dataScopeOptions(): Array<{ value: StaffDataScopeMode; label: string }> {
-  return (Object.keys(DATA_SCOPE_LABELS) as StaffDataScopeMode[]).map((value) => ({
-    value,
-    label: DATA_SCOPE_LABELS[value],
-  }));
+/**
+ * 数据范围选项：项目列表接口（/api/v1/property/projects）接通前，真实模式只有「全部项目」可选，
+ * 避免把原型占位项目 id 提交给要求 UUID 的后端契约。
+ */
+export function dataScopeOptions(hasProjectOptions = true): Array<{ value: StaffDataScopeMode; label: string }> {
+  const modes: StaffDataScopeMode[] = hasProjectOptions ? ['ALL_PROJECTS', 'ASSIGNED_PROJECTS'] : ['ALL_PROJECTS'];
+  return modes.map((value) => ({ value, label: DATA_SCOPE_LABELS[value] }));
+}
+
+/** 建员工时的默认数据范围：无可选项目时默认「全部项目」，否则默认「指定项目」。 */
+export function defaultDataScopeMode(hasProjectOptions: boolean): StaffDataScopeMode {
+  return hasProjectOptions ? 'ASSIGNED_PROJECTS' : 'ALL_PROJECTS';
 }
 
 export function roleLabel(code: string): string {

@@ -15,6 +15,8 @@ import {
   formatProjectScope,
   generatePassword,
   mapStaffListEnvelope,
+  defaultDataScopeMode,
+  dataScopeOptions,
   normalizeRoleCodes,
   resolveStaffAccess,
   roleLabel,
@@ -337,5 +339,17 @@ describe('mapStaffListEnvelope（#324 统一信封解析）', () => {
     expect(mapped.total).toBe(1);
     expect(mapped.page).toBe(1);
     expect(mapped.pageSize).toBe(20);
+  });
+});
+
+describe('真实模式数据范围降级：项目列表接口未接通', () => {
+  it('有可选项目时提供全部项目与指定项目两个选项，默认指定项目', () => {
+    expect(dataScopeOptions(true).map((option) => option.value)).toEqual(['ALL_PROJECTS', 'ASSIGNED_PROJECTS']);
+    expect(defaultDataScopeMode(true)).toBe('ASSIGNED_PROJECTS');
+  });
+
+  it('无可选项目时只提供「全部项目」，避免提交非 UUID 的原型项目 id', () => {
+    expect(dataScopeOptions(false)).toEqual([{ value: 'ALL_PROJECTS', label: '全部项目' }]);
+    expect(defaultDataScopeMode(false)).toBe('ALL_PROJECTS');
   });
 });

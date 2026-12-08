@@ -14,10 +14,11 @@ export default function StaffPage() {
   const { role, dataset } = usePrototypeState();
   const profileRoles = normalizeRoleCodes((profile as ProfileWithRoles | null)?.roles);
   const roleCodes = prototypeMode ? [role] : profileRoles;
-  // 项目列表接口 /api/v1/property/projects 尚未提供：真实模式也先用原型数据集的项目名占位。
+  // 项目列表接口 /api/v1/property/projects 尚未提供：真实模式不传占位项目 id（后端契约要求 UUID），
+  // 仅原型模式沿用数据集项目名；真实模式暂只支持「全部项目」数据范围。
   const projectOptions = useMemo<StaffProjectOption[]>(
-    () => [{ value: dataset.project.id, label: dataset.project.name }],
-    [dataset.project.id, dataset.project.name],
+    () => (prototypeMode ? [{ value: dataset.project.id, label: dataset.project.name }] : []),
+    [prototypeMode, dataset.project.id, dataset.project.name],
   );
 
   return (
