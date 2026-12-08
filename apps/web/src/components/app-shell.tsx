@@ -30,6 +30,7 @@ import { isDateStr } from '@/prototype/date';
 import { roleName } from '@/prototype/role';
 import { resetDemo, setToday, usePrototypeState } from '@/prototype/store';
 import { useAuth } from './auth-provider';
+import { NotificationCenterDrawer } from './notification-center-drawer';
 import { useWorkspaceTabs } from './workspace-tabs-provider';
 
 interface NavEntry {
@@ -266,6 +267,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="hidden md:inline">重置演示</span>
           </button>
           <span className="mx-1 hidden h-4 w-px bg-mw-border xl:block" aria-hidden="true" />
+          {profile && <NotificationCenterDrawer />}
           {profile ? (
             <span className="hidden items-center gap-2 xl:flex" data-testid="app-shell-member">
               <span className="mw-avatar" aria-hidden="true">
