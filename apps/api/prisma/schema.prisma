@@ -498,3 +498,88 @@ model ProjectHandoverBatch {
   @@unique([projectId, batchNo])
   @@map("project_handover_batches")
 }
+
+enum ExternalSubjectRoleCode {
+  CLIENT_READONLY
+  TENANT
+}
+enum ExternalAccountStatus {
+  ACTIVE
+  DISABLED
+  REVOKED
+}
+enum ExternalSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+enum EntrustVerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+}
+model EntrustParty {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  oralName           String                    @map("oral_name")
+  agreementPartyName String                    @map("agreement_party_name")
+  legalName          String?                   @map("legal_name")
+  verificationStatus EntrustVerificationStatus @default(PENDING_VERIFICATION) @map("verification_status")
+  version            Int                       @default(0)
+  createdAt          DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+  accounts           ExternalSubjectAccount[]
+  @@map("entrust_parties")
+}
+model ExternalSubjectAccount {
+  id                      String                        @id @default(uuid()) @db.Uuid
+  subjectType             ExternalSubjectRoleCode       @map("subject_type")
+  username                String?                       @unique
+  passwordHash            String?                       @map("password_hash")
+  externalOauthBlindIndex String?                       @unique @map("external_oauth_blind_index")
+  displayNameCipher       String                        @map("display_name_cipher")
+  displayNameBlindIndex   String                        @map("display_name_blind_index")
+  phoneCipher             String                        @map("phone_cipher")
+  phoneBlindIndex         String                        @map("phone_blind_index")
+  tenantProfileId         String?                       @unique @map("tenant_profile_id") @db.Uuid
+  entrustPartyId          String?                       @map("entrust_party_id") @db.Uuid
+  status                  ExternalAccountStatus         @default(ACTIVE)
+  tokenVersion            Int                           @default(0) @map("token_version")
+  version                 Int                           @default(0)
+  disabledAt              DateTime?                     @map("disabled_at") @db.Timestamptz
+  revokedAt               DateTime?                     @map("revoked_at") @db.Timestamptz
+  createdAt               DateTime                      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime                      @updatedAt @map("updated_at") @db.Timestamptz
+  entrustParty            EntrustParty?                 @relation(fields: [entrustPartyId], references: [id], onDelete: SetNull)
+  projectScopes           ExternalSubjectProjectScope[]
+  sessions                ExternalSubjectSession[]
+  @@unique([subjectType, phoneBlindIndex])
+  @@index([subjectType, status])
+  @@index([entrustPartyId])
+  @@map("external_subject_accounts")
+}
+model ExternalSubjectProjectScope {
+  id        String                 @id @default(uuid()) @db.Uuid
+  subjectId String                 @map("subject_id") @db.Uuid
+  projectId String                 @map("project_id") @db.Uuid
+  createdAt DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  createdBy String                 @map("created_by")
+  subject   ExternalSubjectAccount @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  @@unique([subjectId, projectId])
+  @@index([projectId])
+  @@map("external_subject_project_scopes")
+}
+model ExternalSubjectSession {
+  id                String                 @id @default(uuid()) @db.Uuid
+  subjectId         String                 @map("subject_id") @db.Uuid
+  refreshTokenHash  String                 @unique @map("refresh_token_hash")
+  previousTokenHash String?                @map("previous_token_hash")
+  status            ExternalSessionStatus  @default(ACTIVE)
+  revokeReason      String?                @map("revoke_reason")
+  issuedAt          DateTime               @map("issued_at") @db.Timestamptz
+  expiresAt         DateTime               @map("expires_at") @db.Timestamptz
+  revokedAt         DateTime?              @map("revoked_at") @db.Timestamptz
+  lastRefreshedAt   DateTime?              @map("last_refreshed_at") @db.Timestamptz
+  subject           ExternalSubjectAccount @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  @@index([subjectId, status])
+  @@map("external_subject_sessions")
+}
+
