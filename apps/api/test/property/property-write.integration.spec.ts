@@ -655,3 +655,80 @@ describe('RQ-002 家具家电清单与配完准入（§4.3、§7 AC-2）', () =>
     expect(storedB.version).toBe(0);
   });
 });
+
+describe('RQ-002 房间配完准入只读查询（§6.2 GET /rooms/:roomId/readiness）', () => {
+  let readinessRoomId = '';
+
+  const readinessItems = (pendingCount: number) =>
+    ['床', '衣柜', '书桌', '椅子', '沙发', '茶几', '电视', '冰箱', '洗衣机', '空调', '热水器', '油烟机', '燃气灶', '窗帘', '灯具'].map((label, index) => ({
+      name: `测试-勿用-${label}`,
+      category: index % 2 === 0 ? ('FURNITURE' as const) : ('APPLIANCE' as const),
+      quantity: 1,
+      status: index < pendingCount ? ('PENDING' as const) : ('CONFIGURED' as const),
+    }));
+
+  const seedFurniture = async (pendingCount: number) => {
+    await prisma.roomFurnitureItem.createMany({
+      data: readinessItems(pendingCount).map((item) => ({ ...item, projectId: projectAId, roomId: readinessRoomId })),
+    });
+  };
+
+  const getReadiness = async (roomId: string, token?: string) => req('GET', `/api/v1/rooms/${roomId}/readiness`, { token });
+
+  beforeEach(async () => {
+    const room = await prisma.room.create({
+      data: { projectId: projectAId, buildingId: buildingAId, roomNumber: `测试-勿用-READY-${randomUUID().slice(0, 8)}`, floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' },
+    });
+    readinessRoomId = room.id;
+  });
+
+  it('空清单返回 readiness=false 且 blockReason=FURNITURE_LIST_EMPTY', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const res = await getReadiness(readinessRoomId, token);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ roomId: readinessRoomId, readiness: false, missingCount: 0, blockReason: 'FURNITURE_LIST_EMPTY' });
+  });
+
+  it('缺 3 项返回 ROOM_NOT_READY/missingCount=3；全部配完返回 readiness=true 且 blockReason=null', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    await seedFurniture(3);
+    const missing = await getReadiness(readinessRoomId, token);
+    expect(missing.status).toBe(200);
+    expect(missing.body.data).toEqual({ roomId: readinessRoomId, readiness: false, missingCount: 3, blockReason: 'ROOM_NOT_READY' });
+    await prisma.roomFurnitureItem.updateMany({ where: { roomId: readinessRoomId }, data: { status: 'CONFIGURED' } });
+    const ready = await getReadiness(readinessRoomId, token);
+    expect(ready.body.data).toEqual({ roomId: readinessRoomId, readiness: true, missingCount: 0, blockReason: null });
+  });
+
+  it('只读查询不改变房态/版本/清单', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    await seedFurniture(1);
+    const before = await prisma.room.findUniqueOrThrow({ where: { id: readinessRoomId } });
+    await getReadiness(readinessRoomId, token);
+    const after = await prisma.room.findUniqueOrThrow({ where: { id: readinessRoomId } });
+    expect(after.status).toBe(before.status);
+    expect(after.version).toBe(before.version);
+    expect(after.furnitureVersion).toBe(before.furnitureVersion);
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: readinessRoomId } })).toBe(15);
+  });
+
+  it('跨项目/不存在房间 403 AUTH_FORBIDDEN；未认证 401；FINANCE（room:read ALLOW）可读', async () => {
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PBR-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const buildingB = await prisma.building.create({ data: { projectId: projectB.id, code: '16栋', name: '测试-勿用-16栋', floorCount: 28, roomsPerFloor: 8 } });
+    const roomB = await prisma.room.create({ data: { projectId: projectB.id, buildingId: buildingB.id, roomNumber: '测试-勿用-BR-01', floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' } });
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    for (const roomId of [roomB.id, randomUUID()]) {
+      const res = await getReadiness(roomId, assignedToken);
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+      expect(res.body.data).toBeUndefined();
+    }
+    const unauth = await getReadiness(readinessRoomId);
+    expect(unauth.status).toBe(401);
+    expect(unauth.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const finance = await getReadiness(readinessRoomId, financeToken);
+    expect(finance.status).toBe(200);
+    expect(finance.body.data).toEqual({ roomId: readinessRoomId, readiness: false, missingCount: 0, blockReason: 'FURNITURE_LIST_EMPTY' });
+  });
+});
