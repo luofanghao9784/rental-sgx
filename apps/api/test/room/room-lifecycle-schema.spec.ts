@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 const PRISMA_DIR = path.resolve(__dirname, '../../prisma');
 const SCHEMA_PATH = path.join(PRISMA_DIR, 'schema.prisma');
+const MIGRATION_SQL_PATH = path.join(PRISMA_DIR, 'migrations', '20261208090000_add_room_lifecycle_tables', 'migration.sql');
 
 const stripComments = (src: string, prefix: string) =>
   src.split(/\r?\n/).map((l) => (l.includes(prefix) ? l.slice(0, l.indexOf(prefix)) : l)).join('\n');
@@ -158,4 +159,60 @@ describe('RQ-004 房态全流程 Prisma Schema 与增量迁移校验', () => {
     expect(/@@index\(\[projectId,\s*roomId\]\)/.test(extractBlock(schemaCode, /model\s+CheckoutTriggerRecord\b/))).toBe(true);
   });
 
+  it('增量 migration.sql 应仅新增 6 张房态表与 7 个枚举，含部分唯一索引与 service_fee CHECK', () => {
+    const sqlCode = stripComments(readChecked(MIGRATION_SQL_PATH), '--');
+    expect(sqlCode.trim() === '').toBe(false);
+    expect(/\b(FLOAT|DOUBLE\s+PRECISION|REAL)\b/i.test(sqlCode)).toBe(false);
+    expect(/\bDROP\s+(?:TABLE|TYPE|INDEX)\b/i.test(sqlCode)).toBe(false);
+    expect(/\btenant_id\b/i.test(sqlCode)).toBe(false);
+    expect(/\b(?:store|city|tenant|company)(?:_id|_code|_name)\b/i.test(sqlCode)).toBe(false);
+    const existingTables = [
+      'projects', 'buildings', 'rooms', 'file_assets', 'staff_accounts', 'tenants', 'tenant_households',
+      'tenant_cohabitants', 'pricing_rules', 'room_pricings', 'audit_logs',
+    ];
+    for (const t of existingTables) expect(new RegExp('CREATE\\s+TABLE\\s+"' + t + '"').test(sqlCode)).toBe(false);
+    for (const e of Object.keys(LIFECYCLE_ENUMS)) expect(new RegExp('CREATE\\s+TYPE\\s+"' + e + '"\\s+AS\\s+ENUM').test(sqlCode)).toBe(true);
+    for (const table of Object.values(LIFECYCLE_TABLE_NAMES)) {
+      expect(new RegExp('CREATE\\s+TABLE\\s+"' + table + '"').test(sqlCode)).toBe(true);
+    }
+    expect(/"amount"\s+(?:DECIMAL|NUMERIC)\(14,\s*2\)\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"meter_reading"\s+(?:DECIMAL|NUMERIC)\(14,\s*2\)\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"service_fee"\s+(?:DECIMAL|NUMERIC)\(14,\s*2\)\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"occurred_at"\s+TIMESTAMPTZ\(6\)\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"signed_date"\s+DATE\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"tenant_ref_id"\s+UUID\s+NOT\s+NULL/i.test(sqlCode)).toBe(true);
+    expect(/"version"\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+0/i.test(sqlCode)).toBe(true);
+    const uniqueIndexes = [
+      ['room_status_histories', '"room_id", "idempotency_key"'],
+      ['room_earnest_deposits', '"offset_contract_id"'],
+      ['move_in_handovers', '"contract_id"'],
+      ['move_in_handovers', '"attachment_file_id"'],
+      ['room_exchange_chains', '"source_contract_id"'],
+      ['room_exchange_chains', '"target_contract_id"'],
+      ['room_exchange_chains', '"evidence_file_id"'],
+      ['checkout_trigger_records', '"contract_id"'],
+    ];
+    for (const [table, cols] of uniqueIndexes) {
+      expect(new RegExp('CREATE\\s+UNIQUE\\s+INDEX\\s+"[^"]+"\\s+ON\\s+"' + table + '"\\(' + cols + '\\)').test(sqlCode)).toBe(true);
+    }
+    expect(/CREATE\s+UNIQUE\s+INDEX\s+"room_earnest_deposits_room_id_held_key"\s+ON\s+"room_earnest_deposits"\("room_id"\)\s+WHERE\s+"status"\s*=\s*'HELD'/.test(sqlCode)).toBe(true);
+    expect(/CREATE\s+UNIQUE\s+INDEX\s+"room_exchange_chains_target_room_id_active_key"\s+ON\s+"room_exchange_chains"\("target_room_id"\)\s+WHERE\s+"chain_status"\s+IN\s+\('INITIATED',\s*'APPROVED'\)/.test(sqlCode)).toBe(true);
+    expect(/CONSTRAINT\s+"room_exchange_chains_service_fee_non_negative_check"\s+CHECK\s*\(\s*"service_fee"\s*>=\s*0\s*\)/.test(sqlCode)).toBe(true);
+    const foreignKeys = [
+      ['room_status_histories', 'project_id', 'projects'],
+      ['room_status_histories', 'room_id', 'rooms'],
+      ['room_earnest_deposits', 'project_id', 'projects'],
+      ['room_earnest_deposits', 'room_id', 'rooms'],
+      ['room_earnest_deposits', 'tenant_ref_id', 'tenants'],
+      ['move_in_handovers', 'project_id', 'projects'],
+      ['move_in_handovers', 'room_id', 'rooms'],
+      ['move_in_handover_items', 'handover_id', 'move_in_handovers'],
+      ['room_exchange_chains', 'project_id', 'projects'],
+      ['checkout_trigger_records', 'project_id', 'projects'],
+    ];
+    for (const [child, col, parent] of foreignKeys) {
+      const fkPattern = 'ALTER\\s+TABLE\\s+"' + child + '"\\s+ADD\\s+CONSTRAINT\\s+"[^"]+"\\s+FOREIGN\\s+KEY\\s*\\("' + col + '"\\)\\s+REFERENCES\\s+"' + parent + '"\\("id"\\)';
+      expect(new RegExp(fkPattern).test(sqlCode)).toBe(true);
+    }
+  });
 });
