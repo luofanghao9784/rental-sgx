@@ -1,8 +1,8 @@
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { assertNoVacantDays, buildingCreateSchema, projectCreateSchema, roomCreateSchema, toRoomCreateCommand } from './property-write.schemas';
+import { assertNoRoomNumber, assertNoVacantDays, buildingCreateSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
 import { PropertyWriteService } from './property-write.service';
 
 @Controller('api/v1')
@@ -37,5 +37,16 @@ export class PropertyWriteController {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     assertNoVacantDays(body);
     return this.service.createRooms(projectId, toRoomCreateCommand(roomCreateSchema.parse(body)), idempotencyKey);
+  }
+
+  @Patch('rooms/:roomId')
+  @RequirePermission('room:write')
+  @ProjectScopeSource({ kind: 'ROOM', from: 'params', key: 'roomId' })
+  async updateRoom(@Req() req: AuthenticatedRequest, @Param('roomId') roomId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    // 房号不可变（409）优先于其它校验；vacant_days 只读（400）次之。
+    assertNoRoomNumber(body);
+    assertNoVacantDays(body);
+    return this.service.updateRoom(roomId, roomUpdateSchema.parse(body), idempotencyKey);
   }
 }
