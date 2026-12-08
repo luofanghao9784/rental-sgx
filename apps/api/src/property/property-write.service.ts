@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
 import type { InternalActorContext } from '../auth/auth.constants';
@@ -14,7 +13,9 @@ export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore'
 
 interface IdempotentResult<T> { fingerprint: string; value: T; }
 
-const fingerprint = (payload: unknown): string => createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+// 幂等指纹只做「同一 Idempotency-Key 的载荷是否一致」的相等比较，无需密码学摘要；
+// 载荷由 Zod 严格模式解析、键顺序固定，直接序列化即可得到稳定指纹。
+const fingerprint = (payload: unknown): string => JSON.stringify(payload);
 
 function assertIdempotentResult<T>(result: IdempotentResult<T>, expectedFingerprint: string): T {
   if (result.fingerprint !== expectedFingerprint) {
