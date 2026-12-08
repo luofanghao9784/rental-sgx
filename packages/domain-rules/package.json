@@ -7,82 +7,102 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./money": {
       "types": "./src/money.ts",
+      "require": "./dist/money.js",
       "default": "./src/money.ts"
     },
     "./leasing-rules": {
       "types": "./src/leasing-rules.ts",
+      "require": "./dist/leasing-rules.js",
       "default": "./src/leasing-rules.ts"
     },
     "./overdue-fee": {
       "types": "./src/overdue-fee.ts",
+      "require": "./dist/overdue-fee.js",
       "default": "./src/overdue-fee.ts"
     },
     "./masked-placeholder": {
       "types": "./src/masked-placeholder.ts",
+      "require": "./dist/masked-placeholder.js",
       "default": "./src/masked-placeholder.ts"
     },
     "./masking": {
       "types": "./src/masking.ts",
+      "require": "./dist/masking.js",
       "default": "./src/masking.ts"
     },
     "./clock": {
       "types": "./src/clock.ts",
+      "require": "./dist/clock.js",
       "default": "./src/clock.ts"
     },
     "./money-guard": {
       "types": "./src/money-guard.ts",
+      "require": "./dist/money-guard.js",
       "default": "./src/money-guard.ts"
     },
     "./masking-guard": {
       "types": "./src/masking-guard.ts",
+      "require": "./dist/masking-guard.js",
       "default": "./src/masking-guard.ts"
     },
     "./tenant-eligibility": {
       "types": "./src/tenant-eligibility.ts",
+      "require": "./dist/tenant-eligibility.js",
       "default": "./src/tenant-eligibility.ts"
     },
     "./billing-settlement": {
       "types": "./src/billing-settlement.ts",
+      "require": "./dist/billing-settlement.js",
       "default": "./src/billing-settlement.ts"
     },
     "./room-lifecycle": {
       "types": "./src/room-lifecycle.ts",
+      "require": "./dist/room-lifecycle.js",
       "default": "./src/room-lifecycle.ts"
     },
     "./contract-rules": {
       "types": "./src/contract-rules.ts",
+      "require": "./dist/contract-rules.js",
       "default": "./src/contract-rules.ts"
     },
     "./property-rules": {
       "types": "./src/property-rules.ts",
+      "require": "./dist/property-rules.js",
       "default": "./src/property-rules.ts"
     },
     "./rent-pricing": {
       "types": "./src/rent-pricing.ts",
+      "require": "./dist/rent-pricing.js",
       "default": "./src/rent-pricing.ts"
     },
     "./checkout-settlement": {
       "types": "./src/checkout-settlement.ts",
+      "require": "./dist/checkout-settlement.js",
       "default": "./src/checkout-settlement.ts"
     },
     "./smart-meter": {
       "types": "./src/smart-meter.ts",
+      "require": "./dist/smart-meter.js",
       "default": "./src/smart-meter.ts"
     },
     "./vacant-days": {
       "types": "./src/vacant-days.ts",
+      "require": "./dist/vacant-days.js",
       "default": "./src/vacant-days.ts"
     },
     "./room-numbering": {
       "types": "./src/room-numbering.ts",
+      "require": "./dist/room-numbering.js",
       "default": "./src/room-numbering.ts"
     },
     "./project-occupancy": {
       "types": "./src/project-occupancy.ts",
+      "require": "./dist/project-occupancy.js",
       "default": "./src/project-occupancy.ts"
     }
   },

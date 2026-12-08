@@ -16,7 +16,7 @@ jobs:
   deploy-and-smoke:
     name: 部署 CloudBase 测试环境并冒烟
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout clean ref
         uses: actions/checkout@v4
@@ -32,15 +32,43 @@ jobs:
           mkdir -p /tmp/sgx-cloudbase-src
           git archive --format=tar HEAD | tar -x -C /tmp/sgx-cloudbase-src
 
+      - name: Validate required secrets
+        env:
+          AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+          AUTH_PII_KEY: ${{ secrets.AUTH_PII_KEY }}
+          STAGING_SEED_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
+        run: |
+          missing=0
+          for name in AUTH_JWT_SECRET AUTH_PII_KEY STAGING_SEED_PASSWORD; do
+            value=$(eval "printf '%s' \"\${$name}\"")
+            if [ -z "$value" ]; then
+              echo "::error::缺少 secret $name（真实登录与测试-勿用管理员账号需要）"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ]
+
       - name: Deploy rental-sgx-web to CloudBase
         env:
           TCB_ENV_ID: ${{ secrets.TCB_ENV_ID }}
           CLOUDBASE_API_KEY: ${{ secrets.CLOUDBASE_API_KEY }}
+          AUTH_JWT_SECRET: ${{ secrets.AUTH_JWT_SECRET }}
+          AUTH_PII_KEY: ${{ secrets.AUTH_PII_KEY }}
+          STAGING_SEED_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
+          STAGING_SEED_USERNAME: ${{ secrets.STAGING_SEED_USERNAME }}
         run: |
           if [ -z "$TCB_ENV_ID" ] || [ -z "$CLOUDBASE_API_KEY" ]; then
             echo "::error::缺少 TCB_ENV_ID 或 CLOUDBASE_API_KEY secret"
             exit 1
           fi
+          # 单镜像包含 PG16 + API + Web：注入登录/JWT/PII/种子账号所需环境变量。
+          # 注意 tcb cloudrun deploy --env-params 会全量覆盖在线环境变量，此处一次性给全。
+          ENV_PARAMS=$(jq -cn \
+            --arg jwt "$AUTH_JWT_SECRET" \
+            --arg pii "$AUTH_PII_KEY" \
+            --arg seedPassword "$STAGING_SEED_PASSWORD" \
+            --arg seedUsername "${STAGING_SEED_USERNAME:-test_admin}" \
+            '{NODE_ENV:"production", API_PORT:"4000", AUTH_JWT_SECRET:$jwt, AUTH_PII_KEY:$pii, STAGING_SEED_PASSWORD:$seedPassword, STAGING_SEED_USERNAME:$seedUsername}')
           npx -y -p @cloudbase/cli tcb login --cloudbase-api-key "$CLOUDBASE_API_KEY" -e "$TCB_ENV_ID"
           printf '\n' | npx -y -p @cloudbase/cli tcb cloudrun deploy \
             --env-id "$TCB_ENV_ID" \
@@ -48,6 +76,9 @@ jobs:
             --source /tmp/sgx-cloudbase-src \
             --port 3000 \
             --open-access-types PUBLIC \
+            --min-num 1 \
+            --max-num 1 \
+            --env-params "$ENV_PARAMS" \
             --force \
             --wait
 
@@ -58,6 +89,8 @@ jobs:
       - name: Smoke test staging
         env:
           STAGING_URL: ${{ secrets.STAGING_URL }}
+          STAGING_STAFF_USERNAME: ${{ secrets.STAGING_SEED_USERNAME }}
+          STAGING_STAFF_PASSWORD: ${{ secrets.STAGING_SEED_PASSWORD }}
         run: |
           if [ -z "$STAGING_URL" ]; then
             echo "::error::缺少 STAGING_URL secret"
