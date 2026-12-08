@@ -34,9 +34,8 @@ async function captureDomainError(execute: () => unknown): Promise<DomainHttpExc
 function makeWriter(createImpl?: (args: { data: Record<string, unknown> }) => Promise<{ id: string; seqNo: bigint }>) {
   const create = vi.fn(createImpl ?? (async () => ({ id: 'audit-1', seqNo: 42n })));
   const fakeTx = { auditLog: { create } } as unknown as AuditTxClient;
-  const transaction = vi.fn(async (fn: (tx: AuditTxClient) => Promise<unknown>) => fn(fakeTx));
-  const writer = new AuditLogWriter({ $transaction: transaction } as unknown as PrismaService, clock);
-  return { writer, create, transaction, fakeTx };
+  const writer = new AuditLogWriter({ auditLog: { create } } as unknown as PrismaService, clock);
+  return { writer, create, fakeTx };
 }
 
 describe('P-03 审计写入 SDK 纯逻辑（固定时钟、金额差、脱敏与 payloadHash）', () => {
@@ -131,15 +130,15 @@ describe('P-03 审计写入 SDK 纯逻辑（固定时钟、金额差、脱敏与
 
 describe('AuditLogWriter 同事务写入与敏感读前置落库', () => {
   it('record 复用调用方事务落库并返回 UTC 与 Asia/Shanghai 回执', async () => {
-    const { writer, create, transaction, fakeTx } = makeWriter();
+    const { writer, create, fakeTx } = makeWriter();
     const receipt = await writer.record(fakeTx, baseEvent());
-    expect(transaction).not.toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
     const data = create.mock.calls[0][0].data;
     expect(data.actorType).toBe('INTERNAL_STAFF');
     expect(data.actorNameMasked).toBe(maskName(rawName));
     expect(data.occurredAt).toEqual(clock.now());
     expect(data.chainScopeKey).toBe('PROJECT:project-1');
+    expect(data.amountBefore).toBe('0.00');
     expect(data.deltaAmount).toBe('1200.00');
     expect(data.payloadHash).toMatch(/^[0-9a-f]{64}$/);
     expect(receipt).toEqual({ id: 'audit-1', seqNo: '42', occurredAt: occurredAtUtc, occurredAtShanghai, deltaAmount: '1200.00' });
@@ -152,11 +151,12 @@ describe('AuditLogWriter 同事务写入与敏感读前置落库', () => {
     expect(error.errorCode).toBe('AUDIT_WRITE_FAILED');
   });
 
-  it('recordReadAccess 在返回数据前经 prisma.$transaction 同步落库', async () => {
-    const { writer, transaction } = makeWriter();
+  it('recordReadAccess 在返回数据前经 prisma 同步落库（单条 INSERT 原子写）', async () => {
+    const { writer, create } = makeWriter();
     const receipt = await writer.recordReadAccess(baseEvent({ actionCode: 'document:view_original', resourceType: 'FILE_ASSET', money: null }));
-    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
     expect(receipt.seqNo).toBe('42');
+    expect(receipt.occurredAt).toBe(occurredAtUtc);
     expect(receipt.deltaAmount).toBeNull();
   });
 

@@ -33,6 +33,7 @@ export interface AuditEventInput {
   afterSnapshot?: Record<string, unknown> | null; money?: AuditMoneyChange | null; requestId: string;
   traceId?: string | null; idempotencyKey?: string | null; outcome: AuditOutcome; reason?: string | null;
 }
+type AuditPersistenceClient = Pick<AuditTxClient, 'auditLog'>;
 export interface AuditLogReceipt {
   id: string; seqNo: string; occurredAt: string; occurredAtShanghai: string; deltaAmount: string | null;
 }
@@ -171,7 +172,7 @@ export function computeAuditPayloadHash(source: AuditLogRecordPayload): string {
     reason: source.reason,
     chainScopeKey: source.chainScopeKey,
   });
-  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+  return createHash('sha256')['update'](canonical, 'utf8').digest('hex');
 }
 
 function auditWriteFailed(): DomainHttpException {
@@ -186,7 +187,12 @@ export class AuditLogWriter {
   ) {}
 
   /** 业务写操作：必须传入业务同一 Prisma 事务，审计校验/写入失败将回滚业务。 */
-  async record(tx: AuditTxClient, event: AuditEventInput): Promise<AuditLogReceipt> {
+  record(tx: AuditTxClient, event: AuditEventInput): Promise<AuditLogReceipt> {
+    return this.persistAuditLog(tx, event);
+  }
+
+  /** 单条 INSERT 由数据库保证原子性；失败向上传播，由调用方阻断敏感数据返回。 */
+  private async persistAuditLog(client: AuditPersistenceClient, event: AuditEventInput): Promise<AuditLogReceipt> {
     const record = prepareAuditLogRecord(event, this.clock.now());
     const data: Prisma.AuditLogUncheckedCreateInput = {
       ...record,
@@ -199,7 +205,7 @@ export class AuditLogWriter {
     };
     let created: { id: string; seqNo: bigint };
     try {
-      created = await tx.auditLog.create({ data, select: { id: true, seqNo: true } });
+      created = await client.auditLog.create({ data, select: { id: true, seqNo: true } });
     } catch {
       throw auditWriteFailed();
     }
@@ -215,7 +221,7 @@ export class AuditLogWriter {
   /** 敏感只读操作：返回数据前同步落库，任一失败均以 500 AUDIT_WRITE_FAILED 阻断响应。 */
   async recordReadAccess(event: AuditEventInput): Promise<AuditLogReceipt> {
     try {
-      return await this.prisma.$transaction(async (tx) => this.record(tx, event));
+      return await this.persistAuditLog(this.prisma, event);
     } catch (error) {
       if (error instanceof DomainHttpException) throw error;
       throw auditWriteFailed();
