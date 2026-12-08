@@ -20,3 +20,96 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+enum StaffAccountStatus {
+  ACTIVE
+  DISABLED
+  RESIGNED
+}
+
+enum DataScopeMode {
+  ALL_PROJECTS
+  ASSIGNED_PROJECTS
+}
+
+enum InternalRoleCode {
+  LEASING
+  FINANCE
+  BUSINESS_MANAGER
+  REGIONAL_MANAGER
+}
+
+enum StaffSessionStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+model StaffAccount {
+  id              String             @id @default(uuid()) @db.Uuid
+  username        String             @unique
+  passwordHash    String             @map("password_hash")
+  nameCipher      String             @map("name_cipher")
+  nameBlindIndex  String             @map("name_blind_index")
+  phoneCipher     String             @map("phone_cipher")
+  phoneBlindIndex String             @unique @map("phone_blind_index")
+  status          StaffAccountStatus @default(ACTIVE)
+  dataScopeMode   DataScopeMode      @default(ASSIGNED_PROJECTS) @map("data_scope_mode")
+  tokenVersion    Int                @default(0) @map("token_version")
+  version         Int                @default(0)
+  disabledAt      DateTime?          @map("disabled_at") @db.Timestamptz
+  resignedAt      DateTime?          @map("resigned_at") @db.Timestamptz
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  roleBindings  StaffRoleBinding[]
+  projectScopes StaffProjectScope[]
+  sessions      StaffSession[]
+
+  @@map("staff_accounts")
+}
+
+model StaffRoleBinding {
+  id        String           @id @default(uuid()) @db.Uuid
+  staffId   String           @map("staff_id") @db.Uuid
+  roleCode  InternalRoleCode @map("role_code")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  createdBy String           @map("created_by")
+
+  staff StaffAccount @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, roleCode])
+  @@map("staff_role_bindings")
+}
+
+model StaffProjectScope {
+  id        String   @id @default(uuid()) @db.Uuid
+  staffId   String   @map("staff_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  createdBy String   @map("created_by")
+
+  staff StaffAccount @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, projectId])
+  @@index([projectId])
+  @@map("staff_project_scopes")
+}
+
+model StaffSession {
+  id                String             @id @default(uuid()) @db.Uuid
+  staffId           String             @map("staff_id") @db.Uuid
+  refreshTokenHash  String             @unique @map("refresh_token_hash")
+  previousTokenHash String?            @map("previous_token_hash")
+  status            StaffSessionStatus @default(ACTIVE)
+  revokeReason      String?            @map("revoke_reason")
+  issuedAt          DateTime           @map("issued_at") @db.Timestamptz
+  expiresAt         DateTime           @map("expires_at") @db.Timestamptz
+  revokedAt         DateTime?          @map("revoked_at") @db.Timestamptz
+  lastRefreshedAt   DateTime?          @map("last_refreshed_at") @db.Timestamptz
+
+  staff StaffAccount @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, status])
+  @@map("staff_sessions")
+}
