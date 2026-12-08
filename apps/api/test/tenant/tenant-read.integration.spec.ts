@@ -65,7 +65,7 @@ let householdCoverFileId = '';
 let initialReviewOpinion = '';
 let tenantCrossProjectId = '';
 
-async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown; headers?: Record<string, string> }) {
+async function req(method: 'GET' | 'POST' | 'DELETE', url: string, opts?:  { token?: string; body?: unknown; headers?: Record<string, string> }) {
   const headers: Record<string, string> = { ...opts?.headers };
   if (opts?.token) headers.authorization = 'Bearer ' + opts.token;
   if (opts?.body !== undefined) headers['content-type'] = 'application/json';
@@ -432,4 +432,99 @@ describe('租客登记写接口（真 PG 集成）', () => {
     expect(masked.body.error?.code).toBe('MASKED_VALUE_WRITE_FORBIDDEN');
   });
 });
+
+type CohabitantAddBody = { cohabitant: { id: string; masked: { name: string; idCard: string; phone: string }; relation: string; version: number }; tenantVersion: number };
+const cohabitantUrl = (tenantId: string) => '/api/v1/tenants/' + tenantId + '/cohabitants';
+const addCohabitantBody = (overrides: Record<string, unknown> = {}) => ({ name: '测试-勿用-新增同住人', idCard: '110101201501011234', phone: '13600136008', relation: '子女', expectedTenantVersion: 0, ...overrides });
+
+describe('同住人增删写接口（真 PG 集成）', () => {
+  it('新增同住人返回脱敏响应与最新租客版本并落库占位、CAS 与审计', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const res = await req('POST', cohabitantUrl(tenantApprovedId), { token, body: addCohabitantBody(), headers: writeHeaders() });
+    expect(res.status).toBe(201);
+    const added = res.body.data as CohabitantAddBody;
+    expect(added.tenantVersion).toBe(1);
+    expect(added.cohabitant).toEqual({
+      id: added.cohabitant.id, relation: '子女', version: 0,
+      masked: { name: maskName('测试-勿用-新增同住人'), idCard: maskIdCard('110101201501011234'), phone: maskPhone('13600136008') },
+    });
+    expect(await prisma.tenant.findUnique({ where: { id: tenantApprovedId }, select: { version: true } })).toEqual({ version: 1 });
+    expect(await prisma.cohabitant.count({ where: { tenantRefId: tenantApprovedId } })).toBe(1);
+    expect(await prisma.identityCardRegistry.count({ where: { holderId: added.cohabitant.id, holderType: 'COHABITANT' } })).toBe(1);
+    const audit = await prisma.auditLog.findFirst({ where: { actionCode: 'cohabitant:add', resourceId: added.cohabitant.id } });
+    expect(audit?.projectId).toBe(projectAId);
+    expect(audit?.afterSnapshot).toEqual({ cohabitantId: added.cohabitant.id, tenantId: tenantApprovedId, masked: { name: maskName('测试-勿用-新增同住人'), idCard: maskIdCard('110101201501011234'), phone: maskPhone('13600136008') }, relation: '子女' });
+  });
+
+  it('版本冲突、证件号重复、驳回租客与脱敏占位写入分别返回 409/400 且零落库', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const created = await req('POST', cohabitantUrl(tenantApprovedId), { token, body: addCohabitantBody(), headers: writeHeaders() });
+    expect(created.status).toBe(201);
+    const stale = await req('POST', cohabitantUrl(tenantApprovedId), { token, body: addCohabitantBody({ idCard: '110101201501019999', name: '测试-勿用-版本过期' }), headers: writeHeaders() });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('CONFLICT');
+    const duplicated = await req('POST', cohabitantUrl(tenantApprovedId), { token, body: addCohabitantBody({ expectedTenantVersion: 1 }), headers: writeHeaders() });
+    expect(duplicated.status).toBe(409);
+    expect(duplicated.body.error?.code).toBe('COHABITANT_ID_DUPLICATED');
+    await prisma.identityCardRegistry.create({ data: { projectId: projectAId, idCardBlindIndex: blindIndexPii('110101199001019999'), holderType: 'TENANT', holderId: tenantFinalId, tenantRefId: tenantFinalId } });
+    const tenantDuplicate = await req('POST', cohabitantUrl(tenantFinalId), { token, body: addCohabitantBody({ idCard: '110101199001019999' }), headers: writeHeaders() });
+    expect(tenantDuplicate.status).toBe(409);
+    expect(tenantDuplicate.body.error?.code).toBe('TENANT_ID_DUPLICATED');
+    const masked = await req('POST', cohabitantUrl(tenantFinalId), { token, body: addCohabitantBody({ name: '测******' }), headers: writeHeaders() });
+    expect(masked.status).toBe(400);
+    expect(masked.body.error?.code).toBe('MASKED_VALUE_WRITE_FORBIDDEN');
+    const rejectedHousehold = await prisma.tenantHousehold.create({ data: { projectId: projectAId, householdKeyCipher: encryptPii('测试-勿用-驳回户'), householdBlindIndex: blindIndexPii('110101196301011234') } });
+    const rejected = await createTenant({ projectId: projectAId, householdId: rejectedHousehold.id, label: '测试-勿用-驳回租客', stage: 'REJECTED', index: 30 });
+    const rejectedAdd = await req('POST', cohabitantUrl(rejected.id), { token, body: addCohabitantBody({ idCard: '110101201601019999' }), headers: writeHeaders() });
+    expect(rejectedAdd.status).toBe(409);
+    expect(rejectedAdd.body.error?.code).toBe('CONFLICT');
+    expect(await prisma.cohabitant.count({ where: { tenantRefId: tenantApprovedId } })).toBe(1);
+  });
+
+  it('删除同住人校验归属与版本、释放证件占位并写审计，重复删除返回 404', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const created = await req('POST', cohabitantUrl(tenantFinalId), { token, body: addCohabitantBody({ idCard: '110101201701011234' }), headers: writeHeaders() });
+    expect(created.status).toBe(201);
+    const cohabitantId = (created.body.data as CohabitantAddBody).cohabitant.id;
+    const wrongVersion = await req('DELETE', cohabitantUrl(tenantFinalId) + '/' + cohabitantId + '?expectedTenantVersion=0', { token, headers: writeHeaders() });
+    expect(wrongVersion.status).toBe(409);
+    expect(wrongVersion.body.error?.code).toBe('CONFLICT');
+    const wrongOwner = await req('DELETE', cohabitantUrl(tenantInitialId) + '/' + cohabitantId + '?expectedTenantVersion=0', { token, headers: writeHeaders() });
+    expect(wrongOwner.status).toBe(404);
+    const removed = await req('DELETE', cohabitantUrl(tenantFinalId) + '/' + cohabitantId + '?expectedTenantVersion=1', { token, headers: writeHeaders() });
+    expect(removed.status).toBe(200);
+    expect(removed.body.data).toEqual({ removed: true, cohabitantId, tenantVersion: 2 });
+    expect(await prisma.cohabitant.count({ where: { id: cohabitantId } })).toBe(0);
+    expect(await prisma.identityCardRegistry.count({ where: { holderId: cohabitantId } })).toBe(0);
+    const audit = await prisma.auditLog.findFirst({ where: { actionCode: 'cohabitant:remove', resourceId: cohabitantId } });
+    expect(audit?.projectId).toBe(projectAId);
+    expect(audit?.beforeSnapshot).toEqual({ cohabitantId, tenantId: tenantFinalId, masked: { name: maskName('测试-勿用-新增同住人'), idCard: maskIdCard('110101201701011234'), phone: maskPhone('13600136008') }, relation: '子女' });
+    const again = await req('DELETE', cohabitantUrl(tenantFinalId) + '/' + cohabitantId + '?expectedTenantVersion=2', { token, headers: writeHeaders() });
+    expect(again.status).toBe(404);
+  });
+
+  it('跨项目、不存在租客、缺权限与未认证分别返回 403/401，缺失版本参数 400', async () => {
+    const leasing = await createAndLogin(['LEASING'], [projectAId]);
+    const finance = await createAndLogin(['FINANCE'], [projectAId]);
+    const body = addCohabitantBody({ idCard: '110101201801011234' });
+    const cross = await req('POST', cohabitantUrl(tenantCrossProjectId), { token: leasing, body, headers: writeHeaders() });
+    const missingTenant = await req('POST', cohabitantUrl(randomUUID()), { token: leasing, body, headers: writeHeaders() });
+    expect(cross.status).toBe(403);
+    expect(missingTenant.status).toBe(403);
+    expect(cross.body.error).toEqual(missingTenant.body.error);
+    const denied = await req('POST', cohabitantUrl(tenantInitialId), { token: finance, body, headers: writeHeaders() });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauthorized = await req('POST', cohabitantUrl(tenantInitialId), { body, headers: writeHeaders() });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.data).toBeUndefined();
+    const missingVersion = await req('POST', cohabitantUrl(tenantInitialId), { token: leasing, body: { name: '测试-勿用-缺版本', idCard: '110101201901011234', phone: '13600136009', relation: '子女' }, headers: writeHeaders() });
+    expect(missingVersion.status).toBe(400);
+    expect(missingVersion.body.error?.code).toBe('VALIDATION_ERROR');
+    const badDelete = await req('DELETE', cohabitantUrl(tenantInitialId) + '/' + randomUUID(), { token: leasing, headers: writeHeaders() });
+    expect(badDelete.status).toBe(400);
+    expect(badDelete.body.error?.code).toBe('VALIDATION_ERROR');
+  });
+});
+
 
