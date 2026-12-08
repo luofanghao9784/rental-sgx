@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { PricingRule, Project } from '@prisma/client';
-import type { EffectivePricingPolicy, LayoutScopeKey } from '@sgx/domain-rules/rent-pricing';
-import { RENT_PRICE_CAP_RULE_KEY, resolveEffectivePricingPolicy } from '@sgx/domain-rules/rent-pricing';
+import type { EffectivePricingPolicy, LayoutScopeKey, LeaseMode } from '@sgx/domain-rules/rent-pricing';
+import { RENT_PRICE_CAP_RULE_KEY, resolveEffectivePricingPolicy, validateRoomPricing } from '@sgx/domain-rules/rent-pricing';
 import { toMoneyStr } from '@sgx/domain-rules/money';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { pendingPricingFields, toPricingRuleInput, toPricingRulePayload, type PricingRulePayload } from './pricing-rule-mapper';
+import { toRoomPricingDetail, type RoomPricingDetailPayload, type RoomPricingPreviewPayload } from './pricing-room-mapper';
 import type { PricingRuleListQuery } from './pricing.schemas';
 
 export interface PricingPolicyContext {
@@ -69,6 +70,50 @@ export class PricingReadService {
     if (!project) throw new DomainHttpException(404, 'PROJECT_NOT_FOUND', '项目不存在');
     const rules = await this.prisma.pricingRule.findMany({ where: { projectId, ruleKey: RENT_PRICE_CAP_RULE_KEY }, orderBy: { createdAt: 'asc' } });
     return this.buildPolicy(project, rules, context);
+  }
+
+  /** GET /rooms/:roomId/pricing：房间定价详情 + 有效策略与待采集字段。 */
+  async getRoomPricing(roomId: string): Promise<RoomPricingDetailPayload> {
+    const room = await this.loadRoomPricingContext(roomId);
+    const policy = await this.resolvePolicy(room.projectId, { buildingId: room.buildingId, roomId: room.id, layoutType: room.layoutType });
+    return toRoomPricingDetail(room, room.roomPricing, policy);
+  }
+
+  /** POST /rooms/:roomId/pricing/preview：零写入的价格试算（RQ-003 §4.3 全量 violations 返回）。 */
+  async previewRoomPricing(roomId: string, input: { unitPrice: string; leaseMode?: LeaseMode }): Promise<RoomPricingPreviewPayload> {
+    const room = await this.loadRoomPricingContext(roomId);
+    const policy = await this.resolvePolicy(room.projectId, { buildingId: room.buildingId, roomId: room.id, layoutType: room.layoutType });
+    const areaSqm = toMoneyStr(room.areaSqm);
+    const result = validateRoomPricing({
+      areaSqm,
+      unitPrice: input.unitPrice,
+      isFurnishedDecoration: room.isFurnishedDecoration,
+      policy,
+      leaseMode: input.leaseMode,
+    });
+    return { areaSqm, unitPrice: input.unitPrice, ...result };
+  }
+
+  /** ROOM 路由共用的房间上下文；楼栋与房间 projectId 不一致按跨项目越权处理（RQ-003 §3.3）。 */
+  private async loadRoomPricingContext(roomId: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: {
+        id: true,
+        projectId: true,
+        buildingId: true,
+        layoutType: true,
+        areaSqm: true,
+        areaPending: true,
+        isFurnishedDecoration: true,
+        readiness: true,
+        building: { select: { projectId: true } },
+        roomPricing: true,
+      },
+    });
+    if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+    if (room.building.projectId !== room.projectId) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权访问该资源');
+    return room;
   }
 
   private buildPolicy(project: ProjectBaseline, rules: PricingRule[], context: PricingPolicyContext): EffectivePricingPolicy {
