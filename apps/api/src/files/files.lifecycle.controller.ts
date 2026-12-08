@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, HttpCode, Param, Patch, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../auth/auth.constants';
 import { ProjectScopeGuard, ProjectScopeSource, RbacPermissionGuard, RequirePermission, SharedAuthRoute } from '../auth/rbac.guards';
@@ -7,7 +7,8 @@ import { DomainHttpException } from '../common/http-envelope';
 import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { FilesLifecycleService } from './files.lifecycle.service';
-import { SetLegalHoldBodySchema, SoftDeleteFileBodySchema, UuidSchema } from './files.schemas';
+import { FilesOriginalGrantService } from './files.original-grant.service';
+import { CreateOriginalGrantBodySchema, SetLegalHoldBodySchema, SoftDeleteFileBodySchema, UuidSchema } from './files.schemas';
 
 function requireStaffActor(request: FastifyRequest): { staffId: string; roles: string[] } {
   const actor = (request as FastifyRequest & { actor?: UnifiedActorContext }).actor;
@@ -26,7 +27,7 @@ function resolveRequestId(request: FastifyRequest): string {
 @SharedAuthRoute()
 @UseGuards(SharedStaffAndEntrustAuthGuard, RbacPermissionGuard, ProjectScopeGuard)
 export class ProjectFileLifecycleController {
-  constructor(private readonly lifecycle: FilesLifecycleService) {}
+  constructor(private readonly lifecycle: FilesLifecycleService, private readonly originalGrant: FilesOriginalGrantService) {}
 
   @Delete(':fileId')
   @HttpCode(200)
@@ -36,6 +37,16 @@ export class ProjectFileLifecycleController {
     const actor = requireStaffActor(request);
     const payload = SoftDeleteFileBodySchema.parse(body);
     return this.lifecycle.softDeleteFile({ projectId, fileId: UuidSchema.parse(fileId), ...payload, ...actor, requestId: resolveRequestId(request), idempotencyKey: extractIdempotencyKey(request.headers) });
+  }
+
+  @Post(':fileId/original-grants')
+  @HttpCode(201)
+  @RequirePermission('file:original_grant')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async createOriginalGrant(@Param('projectId') projectId: string, @Param('fileId') fileId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const actor = requireStaffActor(request);
+    const payload = CreateOriginalGrantBodySchema.parse(body);
+    return this.originalGrant.createOriginalGrant({ projectId, fileId: UuidSchema.parse(fileId), ...payload, staffId: actor.staffId, roles: actor.roles, requestId: resolveRequestId(request), idempotencyKey: extractIdempotencyKey(request.headers) });
   }
 
   @Patch(':fileId/legal-hold')

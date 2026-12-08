@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { FileLifecycleStatus, Prisma } from '@prisma/client';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { AuditLogWriter, type AuditEventInput } from '../audit/audit-log.writer';
 import { decryptPii } from '../auth/auth-crypto';
 import { PG_ADVISORY_XACT_LOCK_SQL } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
+import type { ObjectStoragePort } from '../file-storage/ports';
+import { FILES_OBJECT_STORAGE_PORT } from './files.constants';
 
 export interface SoftDeleteFileInput {
   fileId: string; projectId: string; expectedVersion: number; reason: string; staffId: string; roles: readonly string[]; requestId: string; idempotencyKey: string;
@@ -14,7 +16,11 @@ export type SetLegalHoldInput = SoftDeleteFileInput & { legalHold: boolean };
 export type SoftDeleteFileResult = { fileId: string; lifecycleStatus: 'SOFT_DELETED'; deletedAt: string; version: number };
 export type SetLegalHoldResult = { fileId: string; legalHold: boolean; version: number };
 
+export type CleanupExpiredResult = { archived: number; skipped: number };
+
 const FILE_SELECT = { id: true, projectId: true, roomId: true, legalHold: true, lifecycleStatus: true, version: true } as const;
+const CLEANUP_LIFECYCLES: readonly FileLifecycleStatus[] = ['ACTIVE', 'SOFT_DELETED'];
+const CLEANUP_ACTOR = { actorType: 'SYSTEM', actorId: 'RETENTION_JOB', actorName: 'SYSTEM_JOB', actorRoles: [] } as const;
 
 /** P-02 §5.2 文件生命周期写操作（逻辑软删 / 法律保留锁）：advisory lock + version CAS + 同事务审计。 */
 @Injectable()
@@ -22,6 +28,7 @@ export class FilesLifecycleService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
+    @Inject(FILES_OBJECT_STORAGE_PORT) private readonly storage: ObjectStoragePort,
     private readonly audit: AuditLogWriter,
   ) {}
 
@@ -44,6 +51,47 @@ export class FilesLifecycleService {
       await this.audit.record(tx, await this.auditEvent(input, 'file:legal_hold', file, { legalHold: file.legalHold }, { legalHold: input.legalHold }));
       return { fileId: input.fileId, legalHold: input.legalHold, version: input.expectedVersion + 1 };
     });
+  }
+
+  /** P-02 §4.4 保留期到期清理：仅 SYSTEM 触发；逐条锁 + CAS 流转 EXPIRED_ARCHIVED，同事务写 file:delete_expired 审计。 */
+  async cleanupExpired(requestId: string): Promise<CleanupExpiredResult> {
+    const now = this.clock.now();
+    const candidates = await this.prisma.fileAsset.findMany({
+      where: { retentionExpiresAt: { not: null, lte: now }, legalHold: false, lifecycleStatus: { in: [...CLEANUP_LIFECYCLES] } },
+      select: { id: true },
+      orderBy: { retentionExpiresAt: 'asc' },
+      take: 100,
+    });
+    let archived = 0;
+    for (const candidate of candidates) {
+      const objectKey = await this.withAdvisoryLock(candidate.id, async (tx) => {
+        const file = await tx.fileAsset.findUnique({ where: { id: candidate.id }, select: { ...FILE_SELECT, objectKey: true, retentionExpiresAt: true } });
+        if (!file || file.legalHold || !CLEANUP_LIFECYCLES.includes(file.lifecycleStatus) || file.retentionExpiresAt === null || file.retentionExpiresAt > now) return null;
+        await this.casUpdate(tx, file.id, file.version, { lifecycleStatus: 'EXPIRED_ARCHIVED', version: { increment: 1 } });
+        await this.audit.record(tx, {
+          actor: CLEANUP_ACTOR,
+          actionCode: 'file:delete_expired',
+          resourceType: 'FILE_ASSET',
+          resourceId: file.id,
+          projectId: file.projectId,
+          roomId: file.roomId,
+          beforeSnapshot: { lifecycleStatus: file.lifecycleStatus, retentionExpiresAt: file.retentionExpiresAt.toISOString() },
+          afterSnapshot: { lifecycleStatus: 'EXPIRED_ARCHIVED' },
+          money: null,
+          requestId,
+          outcome: 'SUCCESS',
+        });
+        return file.objectKey;
+      });
+      if (objectKey === null) continue;
+      try {
+        await this.storage.archiveOrDeleteObject(objectKey, 'ARCHIVE');
+      } catch {
+        // 存储归档失败不回滚状态：文件已不可见，交由后续清理任务重试（TBD-FILE-10 回收策略）。
+      }
+      archived += 1;
+    }
+    return { archived, skipped: candidates.length - archived };
   }
 
   private async requireScopedFile(tx: Prisma.TransactionClient, fileId: string, projectId: string) {

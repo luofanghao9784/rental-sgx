@@ -19,6 +19,7 @@ import {
 import { FileAssetBindingService } from './file-asset-binding.service';
 import { FilesDownloadService } from './files.download.service';
 import { FilesLifecycleService } from './files.lifecycle.service';
+import { FilesOriginalGrantService } from './files.original-grant.service';
 import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
 import { FilesScanController } from './files-scan.controller';
@@ -52,13 +53,14 @@ export class FilesModule {
         FilesService,
         FilesDownloadService,
         FilesLifecycleService,
+        FilesOriginalGrantService,
         FileAssetBindingService,
         SharedStaffAndEntrustAuthGuard,
         RbacPermissionGuard,
         ProjectScopeGuard,
         ...(options.auditWriter ? [{ provide: AuditLogWriter, useValue: options.auditWriter }] : []),
       ],
-      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService, FilesLifecycleService, FileAssetBindingService],
+      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService, FilesLifecycleService, FilesOriginalGrantService, FileAssetBindingService],
     };
   }
 }
