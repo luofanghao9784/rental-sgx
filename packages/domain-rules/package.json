@@ -28,6 +28,10 @@
     "./masking": {
       "types": "./src/masking.ts",
       "default": "./src/masking.ts"
+    },
+    "./clock": {
+      "types": "./src/clock.ts",
+      "default": "./src/clock.ts"
     }
   },
   "scripts": {
