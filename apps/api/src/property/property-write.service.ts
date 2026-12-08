@@ -1,13 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
+import { maskName } from '@sgx/domain-rules/masking';
+import { PROPERTY_RULE_ERROR_CODES, PropertyRuleError, canModifyFurnitureList, evaluateFurnitureReadiness, validateFurnitureItems, type PropertyRoomStatus } from '@sgx/domain-rules/property-rules';
 import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
+import { AuditLogWriter } from '../audit/audit-log.writer';
 import type { InternalActorContext } from '../auth/auth.constants';
 import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { PropertyReadService } from './property-read.service';
-import type { BuildingCreateInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
+import type { BuildingCreateInput, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -44,6 +47,41 @@ export interface RoomPayload {
   status: 'UNCLEARED' | 'AVAILABLE' | 'OCCUPIED' | 'CHECKING_OUT';
   readiness: boolean;
   version: number;
+}
+
+export interface FurnitureItemPayload {
+  name: string;
+  category: 'FURNITURE' | 'APPLIANCE';
+  quantity: number;
+  brandModel: string | null;
+  status: 'PENDING' | 'CONFIGURED';
+  referenceValue: string | null;
+  note: string | null;
+}
+
+export interface FurnitureItemsPayload {
+  roomId: string;
+  status: RoomPayload['status'];
+  readiness: boolean;
+  missingCount: number;
+  furnitureVersion: number;
+  isDraftSample: boolean;
+  items: FurnitureItemPayload[];
+  version: number;
+}
+
+// RQ-002 §7 AC-2：空清单/数量非法/参考价值为负属参数错误 400；重名、在租锁定、缺项不可招租属冲突 409。
+const FURNITURE_CONFLICT_CODES: ReadonlySet<string> = new Set([
+  PROPERTY_RULE_ERROR_CODES.FURNITURE_ITEM_DUPLICATED,
+  PROPERTY_RULE_ERROR_CODES.ROOM_OCCUPIED_FURNITURE_LOCKED,
+  PROPERTY_RULE_ERROR_CODES.ROOM_NOT_READY,
+]);
+
+function mapFurnitureRuleViolation(error: unknown): never {
+  if (error instanceof PropertyRuleError) {
+    throw new DomainHttpException(FURNITURE_CONFLICT_CODES.has(error.code) ? 409 : 400, error.code, error.message);
+  }
+  throw error;
 }
 
 function mapUniqueViolation(error: unknown, errorCode: string, message: string): never {
@@ -110,6 +148,7 @@ export class PropertyWriteService {
     prisma: PrismaService,
     private readonly readService: PropertyReadService,
     @Inject(PROPERTY_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
+    private readonly auditWriter: AuditLogWriter,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(prisma as unknown as PrismaLikeClient<Prisma.TransactionClient>);
   }
@@ -258,4 +297,120 @@ export class PropertyWriteService {
       throw error;
     }
   }
+
+  /**
+   * PUT /rooms/:roomId/furniture-items（RQ-002 §4.3、§7 AC-2）：空清单 400 优先；在租/退租中 409 锁；
+   * 保存与 furnitureVersion 递增、P-03 审计同事务；已就绪的 AVAILABLE 房因新增未配项回退时联动房态 UNCLEARED。
+   */
+  async replaceFurnitureItems(
+    roomId: string,
+    input: FurnitureItemsReplaceInput,
+    idempotencyKey: string | undefined,
+    actor: InternalActorContext | undefined,
+    requestId: string,
+  ): Promise<FurnitureItemsPayload> {
+    if (!actor) throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未认证');
+    if (input.items.length === 0) throw new DomainHttpException(400, 'FURNITURE_LIST_EMPTY', '家具家电清单为空，不可招租');
+    const normalizedItems: FurnitureItemPayload[] = input.items.map((item) => ({
+      name: item.name,
+      category: item.category,
+      quantity: item.quantity,
+      brandModel: item.brandModel ?? null,
+      status: item.status,
+      referenceValue: item.referenceValue === undefined ? null : toMoneyStr(toDecimal(item.referenceValue)),
+      note: item.note ?? null,
+    }));
+    const expectedFingerprint = fingerprint({ kind: 'room:furniture:replace', roomId, expectedVersion: input.expectedVersion, items: normalizedItems });
+    const result = await executeGuardedWrite<IdempotentResult<FurnitureItemsPayload>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'room', resourceId: roomId },
+      idempotencyScope: 'property:room:furniture:replace',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const room = await tx.client.room.findUnique({
+          where: { id: roomId },
+          select: { id: true, projectId: true, status: true, readiness: true, furnitureVersion: true, version: true },
+        });
+        if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+        // 合同表（RQ-006）尚未合入，hasActiveContract 先以房态判定；见 PR「风险与回滚」。
+        const modifiable = canModifyFurnitureList(room.status as PropertyRoomStatus, false);
+        if (!modifiable.allowed) throw new DomainHttpException(409, modifiable.code, modifiable.message);
+        try {
+          validateFurnitureItems(normalizedItems);
+        } catch (error) {
+          mapFurnitureRuleViolation(error);
+        }
+        const evaluation = evaluateFurnitureReadiness({ items: normalizedItems });
+        const beforeItemCount = await tx.client.roomFurnitureItem.count({ where: { roomId } });
+        await tx.client.roomFurnitureItem.deleteMany({ where: { roomId } });
+        await tx.client.roomFurnitureItem.createMany({
+          data: normalizedItems.map((item) => ({
+            projectId: room.projectId,
+            roomId,
+            name: item.name,
+            category: item.category,
+            quantity: item.quantity,
+            brandModel: item.brandModel,
+            status: item.status,
+            referenceValue: item.referenceValue,
+            isDraftSample: true,
+            note: item.note,
+          })),
+        });
+        const nextStatus = room.status === 'AVAILABLE' && room.readiness && !evaluation.ready ? 'UNCLEARED' : room.status;
+        const updated = await tx.client.room.updateMany({
+          where: { id: roomId, version: input.expectedVersion },
+          data: { readiness: evaluation.ready, furnitureVersion: { increment: 1 }, version: { increment: 1 }, status: nextStatus },
+        });
+        if (updated.count === 0) throw new DomainHttpException(409, 'VERSION_CONFLICT', '房间版本已变更，请刷新后重试');
+        const auditActor = { actorType: 'INTERNAL_STAFF' as const, actorId: actor.staffId, actorName: maskName(actor.staffId), actorRoles: actor.roles };
+        await this.auditWriter.record(tx.client, {
+          actor: auditActor,
+          actionCode: 'room:furniture_update',
+          resourceType: 'ROOM',
+          resourceId: roomId,
+          projectId: room.projectId,
+          roomId,
+          beforeSnapshot: { status: room.status, readiness: room.readiness, furnitureVersion: room.furnitureVersion, itemCount: beforeItemCount },
+          afterSnapshot: { status: nextStatus, readiness: evaluation.ready, furnitureVersion: room.furnitureVersion + 1, itemCount: normalizedItems.length, missingCount: evaluation.missingCount },
+          money: null,
+          requestId,
+          idempotencyKey: idempotencyKey ?? null,
+          outcome: 'SUCCESS',
+        });
+        if (nextStatus !== room.status) {
+          await this.auditWriter.record(tx.client, {
+            actor: auditActor,
+            actionCode: 'room:status_change',
+            resourceType: 'ROOM',
+            resourceId: roomId,
+            projectId: room.projectId,
+            roomId,
+            beforeSnapshot: { status: room.status, readiness: room.readiness },
+            afterSnapshot: { status: nextStatus, readiness: evaluation.ready, reason: 'FURNITURE_READINESS_ROLLBACK' },
+            money: null,
+            requestId,
+            idempotencyKey: idempotencyKey ?? null,
+            outcome: 'SUCCESS',
+          });
+        }
+        return {
+          fingerprint: expectedFingerprint,
+          value: {
+            roomId,
+            status: nextStatus as FurnitureItemsPayload['status'],
+            readiness: evaluation.ready,
+            missingCount: evaluation.missingCount,
+            furnitureVersion: room.furnitureVersion + 1,
+            isDraftSample: true,
+            items: normalizedItems,
+            version: room.version + 1,
+          },
+        };
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
+  }
+
 }

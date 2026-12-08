@@ -1,8 +1,8 @@
-import { Body, Controller, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { assertNoRoomNumber, assertNoVacantDays, buildingCreateSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
+import { assertNoRoomNumber, assertNoVacantDays, buildingCreateSchema, furnitureItemsReplaceSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
 import { PropertyWriteService } from './property-write.service';
 
 @Controller('api/v1')
@@ -49,4 +49,14 @@ export class PropertyWriteController {
     assertNoVacantDays(body);
     return this.service.updateRoom(roomId, roomUpdateSchema.parse(body), idempotencyKey);
   }
+
+  @Put('rooms/:roomId/furniture-items')
+  @RequirePermission('room:write')
+  @ProjectScopeSource({ kind: 'ROOM', from: 'params', key: 'roomId' })
+  async replaceFurnitureItems(@Req() req: AuthenticatedRequest, @Param('roomId') roomId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    assertNoVacantDays(body);
+    return this.service.replaceFurnitureItems(roomId, furnitureItemsReplaceSchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
 }
