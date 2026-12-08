@@ -85,7 +85,7 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     }
     expect(cohabitant.relation).toMatchObject({ type: 'String', isRequired: true });
     expect(cohabitant.version).toMatchObject({ type: 'Int', isRequired: true, default: 0 });
-    expect(cohabitant.tenant.relationFromFields).toEqual(['tenantId']);
+    expect(cohabitant.tenant.relationFromFields).toEqual(['tenantRefId']);
     expect(cohabitant.tenant.relationOnDelete).toBe('Cascade');
     expect(cohabitant.project.relationFromFields).toEqual(['projectId']);
     expect(byName.Cohabitant.uniqueFields).toEqual([['projectId', 'idCardBlindIndex']]);
@@ -112,7 +112,8 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     expect(/@@unique\(\[projectId,\s*householdBlindIndex\]/.test(blocks.tenantHousehold)).toBe(true);
     expect(/@@index\(\[householdBlindIndex\]\)/.test(blocks.tenantHousehold)).toBe(true);
     expect(/@@unique\(\[projectId,\s*idCardBlindIndex\]/.test(blocks.cohabitant)).toBe(true);
-    expect(/@@index\(\[tenantId\]\)/.test(blocks.cohabitant)).toBe(true);
+    expect(/@@index\(\[tenantRefId\]\)/.test(blocks.cohabitant)).toBe(true);
+    expect(/\btenantId\b|\btenant_id\b/.test(schemaCode)).toBe(false);
   });
 
   it('增量 migration.sql 只新增三张基础表、枚举、唯一索引和三级外键，不重建存量表', () => {
@@ -134,12 +135,12 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
       'CREATE INDEX "tenants_project_id_stage_idx" ON "tenants"("project_id", "stage");',
       'CREATE INDEX "tenants_household_id_idx" ON "tenants"("household_id");',
       'CREATE UNIQUE INDEX "tenant_cohabitants_project_id_id_card_blind_index_key" ON "tenant_cohabitants"("project_id", "id_card_blind_index");',
-      'CREATE INDEX "tenant_cohabitants_tenant_id_idx" ON "tenant_cohabitants"("tenant_id");',
+      'CREATE INDEX "tenant_cohabitants_tenant_ref_id_idx" ON "tenant_cohabitants"("tenant_ref_id");',
       'ALTER TABLE "tenant_households" ADD CONSTRAINT "tenant_households_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       'ALTER TABLE "tenants" ADD CONSTRAINT "tenants_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       'ALTER TABLE "tenants" ADD CONSTRAINT "tenants_household_id_fkey" FOREIGN KEY ("household_id") REFERENCES "tenant_households"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       'ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
-      'ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_tenant_ref_id_fkey" FOREIGN KEY ("tenant_ref_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
     ]) expect(sqlCode.includes(required)).toBe(true);
     for (const plaintext of ['"id_card"', '"phone"', '"name"']) {
       expect(new RegExp(plaintext + '\\s+(?:TEXT|VARCHAR)', 'i').test(sqlCode)).toBe(false);
@@ -147,6 +148,7 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     for (const forbidden of ['"store_id"', '"city_id"', '"company_id"', '"organization_id"']) {
       expect(sqlCode.includes(forbidden)).toBe(false);
     }
+    expect(/\btenant_id\b/i.test(sqlCode)).toBe(false);
     expect(/CREATE TABLE "tenants" \(\s*"id" UUID NOT NULL/.test(sqlCode)).toBe(true);
   });
 });

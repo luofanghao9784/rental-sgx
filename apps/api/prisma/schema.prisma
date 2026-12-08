@@ -847,7 +847,7 @@ model Tenant {
 model Cohabitant {
   id               String   @id @default(uuid()) @db.Uuid
   projectId        String   @map("project_id") @db.Uuid
-  tenantId         String   @map("tenant_id") @db.Uuid
+  tenantRefId      String   @map("tenant_ref_id") @db.Uuid
   nameCipher       String   @map("name_cipher")
   nameBlindIndex   String   @map("name_blind_index")
   idCardCipher     String   @map("id_card_cipher")
@@ -860,10 +860,10 @@ model Cohabitant {
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, idCardBlindIndex])
-  @@index([tenantId])
+  @@index([tenantRefId])
   @@map("tenant_cohabitants")
 }
 

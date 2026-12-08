@@ -54,7 +54,7 @@ CREATE TABLE "tenants" (
 CREATE TABLE "tenant_cohabitants" (
     "id" UUID NOT NULL,
     "project_id" UUID NOT NULL,
-    "tenant_id" UUID NOT NULL,
+    "tenant_ref_id" UUID NOT NULL,
     "name_cipher" TEXT NOT NULL,
     "name_blind_index" TEXT NOT NULL,
     "id_card_cipher" TEXT NOT NULL,
@@ -85,7 +85,7 @@ CREATE INDEX "tenants_household_id_idx" ON "tenants"("household_id");
 CREATE UNIQUE INDEX "tenant_cohabitants_project_id_id_card_blind_index_key" ON "tenant_cohabitants"("project_id", "id_card_blind_index");
 
 -- CreateIndex
-CREATE INDEX "tenant_cohabitants_tenant_id_idx" ON "tenant_cohabitants"("tenant_id");
+CREATE INDEX "tenant_cohabitants_tenant_ref_id_idx" ON "tenant_cohabitants"("tenant_ref_id");
 
 -- AddForeignKey
 ALTER TABLE "tenant_households" ADD CONSTRAINT "tenant_households_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -100,4 +100,4 @@ ALTER TABLE "tenants" ADD CONSTRAINT "tenants_household_id_fkey" FOREIGN KEY ("h
 ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "tenant_cohabitants" ADD CONSTRAINT "tenant_cohabitants_tenant_ref_id_fkey" FOREIGN KEY ("tenant_ref_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
