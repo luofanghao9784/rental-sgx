@@ -13,3 +13,4 @@ export * from './room-lifecycle';
 export * from './contract-rules';
 export * from './property-rules';
 export * from './rent-pricing';
+export * from './checkout-settlement';
