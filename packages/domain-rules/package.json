@@ -72,6 +72,14 @@
     "./smart-meter": {
       "types": "./src/smart-meter.ts",
       "default": "./src/smart-meter.ts"
+    },
+    "./vacant-days": {
+      "types": "./src/vacant-days.ts",
+      "default": "./src/vacant-days.ts"
+    },
+    "./room-numbering": {
+      "types": "./src/room-numbering.ts",
+      "default": "./src/room-numbering.ts"
     }
   },
   "scripts": {

@@ -15,3 +15,5 @@ export * from './property-rules';
 export * from './rent-pricing';
 export * from './checkout-settlement';
 export * from './smart-meter';
+export * from './vacant-days';
+export * from './room-numbering';
