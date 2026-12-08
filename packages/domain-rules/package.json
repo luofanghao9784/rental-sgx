@@ -48,6 +48,10 @@
     "./billing-settlement": {
       "types": "./src/billing-settlement.ts",
       "default": "./src/billing-settlement.ts"
+    },
+    "./room-lifecycle": {
+      "types": "./src/room-lifecycle.ts",
+      "default": "./src/room-lifecycle.ts"
     }
   },
   "scripts": {
