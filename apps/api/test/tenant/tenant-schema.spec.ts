@@ -11,6 +11,12 @@ const MIGRATION_SQL_PATH = path.join(
   '20261208070000_add_tenant_base_tables',
   'migration.sql',
 );
+const MIGRATION_SQL_PART2_PATH = path.join(
+  PRISMA_DIR,
+  'migrations',
+  '20261208080000_add_tenant_material_review_tables',
+  'migration.sql',
+);
 const stripComments = (src: string, prefix: string) =>
   src
     .split(/\r?\n/)
@@ -150,5 +156,131 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     }
     expect(/\btenant_id\b/i.test(sqlCode)).toBe(false);
     expect(/CREATE TABLE "tenants" \(\s*"id" UUID NOT NULL/.test(sqlCode)).toBe(true);
+  });
+
+  it('DMMF 应包含材料/审核/盲索引三张增量表与枚举字段、fileId 唯一约束和外键', () => {
+    const enums = Object.fromEntries(
+      Prisma.dmmf.datamodel.enums.map((e) => [e.name, e.values.map((v) => v.name)]),
+    );
+    expect(enums.TenantMaterialType).toEqual([
+      'ID_CARD_FRONT',
+      'ID_CARD_BACK',
+      'HOUSEHOLD_COVER',
+      'HOUSEHOLD_SELF',
+      'EMPLOYMENT_CERT',
+      'MARRIAGE_CERT',
+      'DIVORCE_CERT',
+      'UNMARRIED_COMMITMENT',
+    ]);
+    expect(enums.TenantReviewStage).toEqual(['INITIAL', 'FINAL']);
+    expect(enums.ReviewConclusion).toEqual(['PASS', 'REJECT']);
+    expect(enums.IdentityCardHolderType).toEqual(['TENANT', 'COHABITANT']);
+
+    const byName = Object.fromEntries(Prisma.dmmf.datamodel.models.map((m) => [m.name, m]));
+    expect(byName.TenantMaterial?.dbName).toBe('tenant_materials');
+    expect(byName.TenantReviewRecord?.dbName).toBe('tenant_review_records');
+    expect(byName.IdentityCardRegistry?.dbName).toBe('identity_card_registries');
+    const fields = (name: string) =>
+      Object.fromEntries(byName[name].fields.map((f) => [f.name, f]));
+
+    const material = fields('TenantMaterial');
+    expect(material.materialType).toMatchObject({ type: 'TenantMaterialType', isRequired: true });
+    expect(material.fileId).toMatchObject({ type: 'String', isRequired: true, isUnique: true });
+    expect(material.fileBizType).toMatchObject({ type: 'FileBizType', isRequired: true });
+    expect(material.sealVerified).toMatchObject({ type: 'Boolean', isRequired: true, default: false });
+    expect(material.tenant.relationFromFields).toEqual(['tenantId']);
+    expect(material.tenant.relationOnDelete).toBe('Cascade');
+    expect(material.project.relationFromFields).toEqual(['projectId']);
+    expect(material.file.relationFromFields).toEqual(['fileId']);
+    expect(material.file.relationOnDelete).toBe('Restrict');
+    expect(byName.TenantMaterial.fields.filter((f) => f.isUnique).map((f) => f.name)).toEqual(['fileId']);
+
+    const review = fields('TenantReviewRecord');
+    expect(review.reviewStage).toMatchObject({ type: 'TenantReviewStage', isRequired: true });
+    expect(review.conclusion).toMatchObject({ type: 'ReviewConclusion', isRequired: true });
+    expect(review.opinion).toMatchObject({ type: 'String', isRequired: true });
+    expect(review.reviewerId).toMatchObject({ type: 'String', isRequired: true });
+    expect(review.reviewerRole).toMatchObject({ type: 'InternalRoleCode', isRequired: true });
+    expect(review.reviewerNameMasked).toMatchObject({ type: 'String', isRequired: true });
+    expect(review.externalRefNo.isRequired).toBe(false);
+    expect(review.reviewedAt).toMatchObject({ type: 'DateTime', isRequired: true });
+    expect(review.tenant.relationFromFields).toEqual(['tenantId']);
+    expect(review.tenant.relationOnDelete).toBe('Cascade');
+    expect(review.project.relationFromFields).toEqual(['projectId']);
+    expect(byName.TenantReviewRecord.fields.some((f) => f.name === 'updatedAt')).toBe(false);
+    expect(byName.TenantReviewRecord.fields.some((f) => f.name === 'createdAt')).toBe(false);
+
+    const registry = fields('IdentityCardRegistry');
+    expect(registry.idCardBlindIndex).toMatchObject({ type: 'String', isRequired: true, isUnique: true });
+    expect(registry.holderType).toMatchObject({ type: 'IdentityCardHolderType', isRequired: true });
+    expect(registry.holderId).toMatchObject({ type: 'String', isRequired: true });
+    expect(registry.tenantId).toMatchObject({ type: 'String', isRequired: true });
+    expect(registry.holder).toBeUndefined();
+    expect(byName.IdentityCardRegistry.fields.filter((f) => f.isUnique).map((f) => f.name)).toEqual(['idCardBlindIndex']);
+
+    expect(fields('Tenant').tenantMaterials.type).toBe('TenantMaterial');
+    expect(fields('Tenant').reviewRecords.type).toBe('TenantReviewRecord');
+    expect(fields('FileAsset').tenantMaterials.type).toBe('TenantMaterial');
+  });
+
+  it('schema.prisma 材料/审核/盲索引表应只存 fileId 与 cipher/盲索引，禁明文 PII 与组织维度列', () => {
+    const schemaCode = stripComments(readChecked(SCHEMA_PATH), '//');
+    const blocks = {
+      material: extractBlock(schemaCode, /model\s+TenantMaterial\b/),
+      review: extractBlock(schemaCode, /model\s+TenantReviewRecord\b/),
+      registry: extractBlock(schemaCode, /model\s+IdentityCardRegistry\b/),
+    };
+    for (const block of Object.values(blocks)) {
+      expect(/\b(?:storeId|store_id|cityId|city_id|companyId|company_id|organizationId|organization_id|orgId|org_id)\b/.test(block)).toBe(false);
+      expect(/^\s*(?:idCard|phone|name)\s+String/m.test(block)).toBe(false);
+    }
+    expect(/fileId\s+String\s+@unique\s+@map\("file_id"\)\s+@db\.Uuid/.test(blocks.material)).toBe(true);
+    expect(/materialType\s+TenantMaterialType\s+@map\("material_type"\)/.test(blocks.material)).toBe(true);
+    expect(/fileBizType\s+FileBizType\s+@map\("file_biz_type"\)/.test(blocks.material)).toBe(true);
+    expect(/sealVerified\s+Boolean\s+@default\(false\)/.test(blocks.material)).toBe(true);
+    expect(/@@index\(\[tenantId,\s*materialType\]\)/.test(blocks.material)).toBe(true);
+    expect(/reviewedAt\s+DateTime\s+@map\("reviewed_at"\)\s+@db\.Timestamptz/.test(blocks.review)).toBe(true);
+    expect(/reviewerRole\s+InternalRoleCode\s+@map\("reviewer_role"\)/.test(blocks.review)).toBe(true);
+    expect(/reviewerNameMasked\s+String\s+@map\("reviewer_name_masked"\)/.test(blocks.review)).toBe(true);
+    expect(/@@index\(\[tenantId,\s*reviewedAt\]\)/.test(blocks.review)).toBe(true);
+    expect(/idCardBlindIndex\s+String\s+@unique\s+@map\("id_card_blind_index"\)/.test(blocks.registry)).toBe(true);
+    expect(/holderType\s+IdentityCardHolderType\s+@map\("holder_type"\)/.test(blocks.registry)).toBe(true);
+    expect(/@@index\(\[tenantId\]\)/.test(blocks.registry)).toBe(true);
+  });
+
+  it('增量 migration.sql 应新增材料/审核/盲索引三表、枚举、唯一索引与文件外键，不重建存量表', () => {
+    const sqlCode = stripComments(readChecked(MIGRATION_SQL_PART2_PATH), '--');
+    expect(/\bDROP\s+(?:TABLE|TYPE)\b/i.test(sqlCode)).toBe(false);
+    for (const existing of ['projects', 'buildings', 'rooms', 'file_assets', 'tenants', 'tenant_households', 'tenant_cohabitants']) {
+      expect(sqlCode.includes('CREATE TABLE "' + existing + '"')).toBe(false);
+    }
+    for (const required of [
+      'CREATE TYPE "TenantMaterialType" AS ENUM',
+      'CREATE TYPE "TenantReviewStage" AS ENUM',
+      'CREATE TYPE "ReviewConclusion" AS ENUM',
+      'CREATE TYPE "IdentityCardHolderType" AS ENUM',
+      'CREATE TABLE "tenant_materials"',
+      'CREATE TABLE "tenant_review_records"',
+      'CREATE TABLE "identity_card_registries"',
+      'CREATE UNIQUE INDEX "tenant_materials_file_id_key" ON "tenant_materials"("file_id");',
+      'CREATE INDEX "tenant_materials_tenant_id_material_type_idx" ON "tenant_materials"("tenant_id", "material_type");',
+      'CREATE INDEX "tenant_review_records_tenant_id_reviewed_at_idx" ON "tenant_review_records"("tenant_id", "reviewed_at");',
+      'CREATE UNIQUE INDEX "identity_card_registries_id_card_blind_index_key" ON "identity_card_registries"("id_card_blind_index");',
+      'CREATE INDEX "identity_card_registries_tenant_id_idx" ON "identity_card_registries"("tenant_id");',
+      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "file_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_review_records" ADD CONSTRAINT "tenant_review_records_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_review_records" ADD CONSTRAINT "tenant_review_records_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "identity_card_registries" ADD CONSTRAINT "identity_card_registries_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      '"seal_verified" BOOLEAN NOT NULL DEFAULT false',
+      '"reviewed_at" TIMESTAMPTZ NOT NULL',
+    ]) expect(sqlCode.includes(required)).toBe(true);
+    for (const plaintext of ['"id_card"', '"phone"', '"name"']) {
+      expect(new RegExp(plaintext + '\\s+(?:TEXT|VARCHAR)', 'i').test(sqlCode)).toBe(false);
+    }
+    for (const forbidden of ['"store_id"', '"city_id"', '"company_id"', '"organization_id"']) {
+      expect(sqlCode.includes(forbidden)).toBe(false);
+    }
   });
 });
