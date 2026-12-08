@@ -1,0 +1,25 @@
+import { z } from 'zod';
+
+// RQ-009 §5.1/§6.2：电价是比率 Decimal(14,4)、金额/阈值 Decimal(14,2)，JSON 一律十进制字符串。
+const MONEY_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
+const RATE_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/;
+
+const decimalMoneySchema = z.string().regex(MONEY_PATTERN, '金额必须为最多 2 位小数的十进制字符串（禁止 JSON number）');
+const decimalRateSchema = z.string().regex(RATE_PATTERN, '电价/比率必须为最多 4 位小数的十进制字符串（禁止 JSON number）');
+
+/**
+ * PUT /api/v1/projects/:projectId/meter-tariff-rules 请求体。
+ * 省略字段=保持原值（更新场景）/落库 NULL（新建场景）；显式 null=清除该级覆盖。
+ */
+export const meterTariffUpdateSchema = z
+  .object({
+    scopeType: z.enum(['PROJECT', 'BUILDING', 'ROOM']),
+    scopeId: z.string().uuid('scopeId 必须为 UUID'),
+    utilityBasePrice: decimalRateSchema.nullable().optional(),
+    markupPerKwh: decimalRateSchema.nullable().optional(),
+    lowBalanceThreshold: decimalMoneySchema.nullable().optional(),
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数'),
+  })
+  .strict();
+
+export type MeterTariffUpdateInput = z.infer<typeof meterTariffUpdateSchema>;
