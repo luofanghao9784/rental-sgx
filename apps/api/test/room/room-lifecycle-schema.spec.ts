@@ -101,6 +101,7 @@ describe('RQ-004 房态全流程 Prisma Schema 与增量迁移校验', () => {
     expect(d.amount).toMatchObject({ type: 'Decimal', isRequired: true });
     expect(d.status).toMatchObject({ type: 'EarnestDepositStatus', isRequired: true });
     expect(d.offsetMode).toMatchObject({ type: 'EarnestOffsetMode', isRequired: false });
+    expect(d.offsetMode.dbName).toBe('offset_mode');
     expect(d.version).toMatchObject({ type: 'Int', default: 0 });
     expect(d.tenant.relationFromFields).toEqual(['tenantRefId']);
     expect(byName.RoomEarnestDeposit.fields.filter((f) => f.isUnique).map((f) => f.name)).toEqual(['offsetContractId']);

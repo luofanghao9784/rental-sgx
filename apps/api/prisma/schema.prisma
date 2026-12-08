@@ -1029,7 +1029,7 @@ model RoomEarnestDeposit {
   tenantRefId      String               @map("tenant_ref_id") @db.Uuid
   amount           Decimal              @db.Decimal(14, 2)
   status           EarnestDepositStatus
-  offsetMode       EarnestOffsetMode?
+  offsetMode       EarnestOffsetMode?     @map("offset_mode")
   offsetContractId String?              @unique @map("offset_contract_id") @db.Uuid
   forfeitReason    String?              @map("forfeit_reason")
   receivedAt       DateTime             @map("received_at") @db.Timestamptz
