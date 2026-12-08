@@ -176,3 +176,89 @@ describe('文件上传（真 PG 集成，P-02 AC-01/AC-06）', () => {
     }
   });
 });
+
+describe('扫描回调与隔离（真 PG 集成，P-02 AC-02/AC-06）', () => {
+  const scanUrl = (fileId: string) => `/api/v1/files/${fileId}/scan-result`;
+  const scanBody = (status: 'CLEAN' | 'INFECTED', overrides: Record<string, unknown> = {}) => ({ status, engine: '测试-勿用-扫描引擎', ...overrides });
+  const scanIdem = () => ({ 'Idempotency-Key': 'idem-scan-' + randomUUID() });
+  async function uploadForScan(): Promise<string> {
+    const res = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers: idemKey('scan'), body: uploadBody() });
+    expect(res.status).toBe(201);
+    return (res.body.data as { fileId: string }).fileId;
+  }
+  const auditsOf = async (fileId: string) =>
+    (await prisma.auditLog.findMany({ where: { resourceId: fileId }, orderBy: { seqNo: 'asc' } })).map((audit) => audit.actionCode);
+
+  it('CLEAN 流转写 scannedAt/scanEngine 且同事务写 file:scan_result_update 审计', async () => {
+    const fileId = await uploadForScan();
+    const before = await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } });
+    const res = await req('POST', scanUrl(fileId), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ fileId, scanStatus: 'CLEAN', version: before.version + 1 });
+    const row = await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } });
+    expect(row.scanStatus).toBe('CLEAN');
+    expect(row.scanEngine).toBe('测试-勿用-扫描引擎');
+    expect(row.scannedAt?.toISOString()).toBe(clock.now().toISOString());
+    expect(await auditsOf(fileId)).toEqual(['file:upload', 'file:scan_result_update']);
+    expect(await prisma.fileAsset.count({ where: { scanStatus: 'PENDING_SCAN' } })).toBe(0);
+  });
+
+  it('INFECTED 同一次回调完成隔离：QUARANTINED、对象移入隔离前缀、写两条审计', async () => {
+    const fileId = await uploadForScan();
+    const before = await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } });
+    const res = await req('POST', scanUrl(fileId), { token: leasingToken, body: scanBody('INFECTED', { detailCode: 'TEST-EICAR' }), headers: scanIdem() });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ fileId, scanStatus: 'QUARANTINED', version: before.version + 2 });
+    const row = await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } });
+    expect(row.scanStatus).toBe('QUARANTINED');
+    expect(row.scanDetailCode).toBe('TEST-EICAR');
+    expect(row.quarantineObjectKey).toBe(`quarantine/${before.objectKey}`);
+    expect(storage.hasObject(before.objectKey)).toBe(false);
+    expect(storage.hasObject(`quarantine/${before.objectKey}`)).toBe(true);
+    expect(await auditsOf(fileId)).toEqual(['file:upload', 'file:scan_result_update', 'file:quarantine']);
+  });
+
+  it('已 CLEAN 或已 QUARANTINED 的非法流转返回 409 CONFLICT 且不追加审计', async () => {
+    const cleanId = await uploadForScan();
+    expect((await req('POST', scanUrl(cleanId), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() })).status).toBe(200);
+    const cleanAudits = await auditsOf(cleanId);
+    const againClean = await req('POST', scanUrl(cleanId), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() });
+    expect(againClean.status).toBe(409);
+    expect(againClean.body.error?.code).toBe('CONFLICT');
+    expect(await auditsOf(cleanId)).toEqual(cleanAudits);
+
+    const infectedId = await uploadForScan();
+    expect((await req('POST', scanUrl(infectedId), { token: leasingToken, body: scanBody('INFECTED'), headers: scanIdem() })).status).toBe(200);
+    const quarantinedAudits = await auditsOf(infectedId);
+    const reverse = await req('POST', scanUrl(infectedId), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() });
+    expect(reverse.status).toBe(409);
+    expect(reverse.body.error?.code).toBe('CONFLICT');
+    expect(await auditsOf(infectedId)).toEqual(quarantinedAudits);
+  });
+
+  it('未认证 401、未知 fileId 404 FILE_NOT_FOUND，均零写入', async () => {
+    const fileId = await uploadForScan();
+    const unauth = await req('POST', scanUrl(fileId), { body: scanBody('CLEAN') });
+    expect(unauth.status).toBe(401);
+    expect(unauth.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    const unknown = await req('POST', scanUrl(randomUUID()), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.error?.code).toBe('FILE_NOT_FOUND');
+    expect((await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } })).scanStatus).toBe('PENDING_SCAN');
+    expect(await prisma.auditLog.count({ where: { actionCode: { not: 'file:upload' } } })).toBe(0);
+  });
+
+  it('审计写入失败时扫描结果整体回滚，返回 500 AUDIT_WRITE_FAILED 且保持 PENDING_SCAN', async () => {
+    const fileId = await uploadForScan();
+    await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs" RENAME TO "audit_logs_off"`);
+    try {
+      const res = await req('POST', scanUrl(fileId), { token: leasingToken, body: scanBody('CLEAN'), headers: scanIdem() });
+      expect(res.status).toBe(500);
+      expect(res.body.error?.code).toBe('AUDIT_WRITE_FAILED');
+      expect(res.body.data).toBeUndefined();
+      expect((await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } })).scanStatus).toBe('PENDING_SCAN');
+    } finally {
+      await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
+    }
+  });
+});
