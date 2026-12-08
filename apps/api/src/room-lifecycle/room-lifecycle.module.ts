@@ -5,6 +5,7 @@ import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { InMemoryIdempotencyStore } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { RoomLifecycleController } from './room-lifecycle.controller';
+import { RoomLifecycleEarnestService } from './room-lifecycle.earnest.service';
 import { CHECKOUT_SETTLEMENT_READ_PORT, UnavailableCheckoutSettlementReadPort, type CheckoutSettlementReadPort } from './room-lifecycle.ports';
 import { RoomLifecycleStatusService, ROOM_LIFECYCLE_IDEMPOTENCY_STORE } from './room-lifecycle.status.service';
 
@@ -25,6 +26,7 @@ export class RoomLifecycleModule {
         PrismaService,
         InternalAuthGuard,
         RoomLifecycleStatusService,
+        RoomLifecycleEarnestService,
         { provide: ROOM_LIFECYCLE_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CHECKOUT_SETTLEMENT_READ_PORT, useValue: options.checkoutSettlement ?? new UnavailableCheckoutSettlementReadPort() },
         { provide: CLOCK_PORT, useValue: clock },
