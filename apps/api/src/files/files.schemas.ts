@@ -42,3 +42,22 @@ export const FileAssetMetadataSchema = z.object({
   version: z.number().int().nonnegative(),
 });
 export type FileAssetMetadata = z.infer<typeof FileAssetMetadataSchema>;
+
+/** POST /api/v1/files/:fileId/scan-result 请求体（病毒扫描内部回调，P-02 §5.2）。 */
+export const ScanResultBodySchema = z
+  .object({
+    status: z.enum(['CLEAN', 'INFECTED']),
+    engine: z.string().trim().min(1).max(128),
+    detailCode: z.string().trim().min(1).max(128).optional(),
+  })
+  .strict();
+export type ScanResultBody = z.infer<typeof ScanResultBodySchema>;
+
+/** 扫描回调响应：INFECTED 在同一次调用内完成隔离流转，最终返回 QUARANTINED。 */
+export const ScanResultSummarySchema = z.object({
+  fileId: UuidSchema,
+  scanStatus: FileScanStatusSchema,
+  scannedAt: z.string().min(1),
+  version: z.number().int().nonnegative(),
+});
+export type ScanResultSummary = z.infer<typeof ScanResultSummarySchema>;

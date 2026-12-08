@@ -7,12 +7,13 @@ import { decryptPii, encryptPii } from '../auth/auth-crypto';
 import { PG_ADVISORY_XACT_LOCK_SQL, extractIdempotencyKey, type HeaderContainer } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
-import { computeRetentionExpiresAt, validateFileUpload, type ValidatedFileUpload } from '../file-storage/file-policy';
+import { computeRetentionExpiresAt, transitionScanStatus, validateFileUpload, type ValidatedFileUpload } from '../file-storage/file-policy';
 import type { FileStoragePolicyConfig, ObjectStoragePort } from '../file-storage/ports';
 import { FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG } from './files.constants';
-import type { FileAssetMetadata, UploadFileBody } from './files.schemas';
+import type { FileAssetMetadata, ScanResultBody, ScanResultSummary, UploadFileBody } from './files.schemas';
 const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
 const INTERNAL_ACTOR_TYPE = 'INTERNAL_STAFF';
+const SYSTEM_SCAN_ACTOR = { actorType: 'SYSTEM', actorId: 'SCAN_CALLBACK', actorName: 'SYSTEM_JOB', actorRoles: [] } as const;
 export interface UploadFileContext {
   readonly staffId: string;
   readonly roles: readonly string[];
@@ -21,6 +22,14 @@ export interface UploadFileContext {
   readonly headers: HeaderContainer;
   readonly requestId: string;
 }
+
+export interface ScanResultContext {
+  readonly fileId: string;
+  readonly body: ScanResultBody;
+  readonly requestId: string;
+  readonly idempotencyKey: string;
+}
+
 @Injectable()
 export class FilesService {
   constructor(
@@ -95,6 +104,70 @@ export class FilesService {
       await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, namespace, resourceId);
       return work(tx);
     });
+  }
+
+  /** 病毒扫描回调（P-02 §5.2）：PENDING_SCAN→CLEAN 或 PENDING_SCAN→INFECTED→QUARANTINED，锁+CAS 与同事务审计。 */
+  async applyScanResult(ctx: ScanResultContext): Promise<ScanResultSummary> {
+    const now = this.clock.now();
+    const scannedAt = now.toISOString();
+    const first = await this.withAdvisoryLock('file_asset', ctx.fileId, async (tx) => {
+      const file = await tx.fileAsset.findUnique({
+        where: { id: ctx.fileId },
+        select: { id: true, projectId: true, roomId: true, objectKey: true, scanStatus: true, version: true },
+      });
+      if (!file) throw new DomainHttpException(404, 'FILE_NOT_FOUND', '文件不存在');
+      const nextStatus = transitionScanStatus(file.scanStatus, ctx.body.status);
+      const updated = await tx.fileAsset.updateMany({
+        where: { id: file.id, version: file.version, scanStatus: file.scanStatus },
+        data: { scanStatus: nextStatus, scannedAt: now, scanEngine: ctx.body.engine, scanDetailCode: ctx.body.detailCode ?? null, version: { increment: 1 } },
+      });
+      if (updated.count === 0) throw new DomainHttpException(409, 'CONFLICT', '文件扫描状态已被并发修改，请重试');
+      await this.audit.record(tx, {
+        actor: SYSTEM_SCAN_ACTOR,
+        actionCode: 'file:scan_result_update',
+        resourceType: 'FILE_ASSET',
+        resourceId: file.id,
+        projectId: file.projectId,
+        roomId: file.roomId,
+        afterSnapshot: { scanStatus: nextStatus, scanEngine: ctx.body.engine, scanDetailCode: ctx.body.detailCode ?? null, scannedAt },
+        money: null,
+        requestId: ctx.requestId,
+        idempotencyKey: ctx.idempotencyKey,
+        outcome: 'SUCCESS',
+      });
+      return { file, nextStatus, version: file.version + 1 };
+    });
+    if (first.nextStatus === 'CLEAN') return { fileId: first.file.id, scanStatus: 'CLEAN', scannedAt, version: first.version };
+    const quarantineObjectKey = `quarantine/${first.file.objectKey}`;
+    await this.storage.moveToQuarantine(first.file.objectKey, quarantineObjectKey);
+    const finalVersion = await this.withAdvisoryLock('file_asset', ctx.fileId, async (tx) => {
+      const file = await tx.fileAsset.findUnique({
+        where: { id: ctx.fileId },
+        select: { projectId: true, roomId: true, scanStatus: true, version: true },
+      });
+      if (!file) throw new DomainHttpException(404, 'FILE_NOT_FOUND', '文件不存在');
+      const nextStatus = transitionScanStatus(file.scanStatus, 'QUARANTINED');
+      const updated = await tx.fileAsset.updateMany({
+        where: { id: ctx.fileId, version: file.version, scanStatus: 'INFECTED' },
+        data: { scanStatus: nextStatus, quarantineObjectKey, version: { increment: 1 } },
+      });
+      if (updated.count === 0) throw new DomainHttpException(409, 'CONFLICT', '文件隔离状态已被并发修改，请重试');
+      await this.audit.record(tx, {
+        actor: SYSTEM_SCAN_ACTOR,
+        actionCode: 'file:quarantine',
+        resourceType: 'FILE_ASSET',
+        resourceId: ctx.fileId,
+        projectId: file.projectId,
+        roomId: file.roomId,
+        afterSnapshot: { scanStatus: 'QUARANTINED', quarantineObjectKey },
+        money: null,
+        requestId: ctx.requestId,
+        idempotencyKey: ctx.idempotencyKey,
+        outcome: 'SUCCESS',
+      });
+      return file.version + 1;
+    });
+    return { fileId: ctx.fileId, scanStatus: 'QUARANTINED', scannedAt, version: finalVersion };
   }
 
   private buildUploadAuditEvent(ctx: UploadFileContext, validated: ValidatedFileUpload, fileId: string, roomId: string | null, actorName: string, idempotencyKey: string): AuditEventInput {

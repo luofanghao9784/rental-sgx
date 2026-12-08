@@ -16,6 +16,7 @@ import {
 } from './files.constants';
 import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
+import { FilesScanController } from './files-scan.controller';
 import { ProjectFilesController } from './project-files.controller';
 
 export interface FilesModuleOptions {
@@ -32,7 +33,7 @@ export class FilesModule {
     return {
       module: FilesModule,
       imports: [AuditModule.forRoot({ clock })],
-      controllers: [ProjectFilesController],
+      controllers: [FilesScanController, ProjectFilesController],
       providers: [
         PrismaService,
         { provide: CLOCK_PORT, useValue: clock },
