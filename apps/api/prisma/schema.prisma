@@ -381,9 +381,12 @@ model Project {
   handoverBatches ProjectHandoverBatch[]
   pricingRules     PricingRule[]
   roomPricings     RoomPricing[]
-  tenantHouseholds TenantHousehold[]
-  tenants          Tenant[]
-  cohabitants      Cohabitant[]
+  tenantHouseholds       TenantHousehold[]
+  tenants                Tenant[]
+  cohabitants            Cohabitant[]
+  tenantMaterials        TenantMaterial[]
+  tenantReviewRecords    TenantReviewRecord[]
+  identityCardRegistries IdentityCardRegistry[]
 
   @@map("projects")
 }
@@ -835,9 +838,11 @@ model Tenant {
   createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
 
-  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  household   TenantHousehold @relation(fields: [householdId], references: [id], onDelete: Cascade)
-  cohabitants Cohabitant[]
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  household       TenantHousehold @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  cohabitants     Cohabitant[]
+  tenantMaterials TenantMaterial[]
+  reviewRecords   TenantReviewRecord[]
 
   @@index([projectId, stage])
   @@index([householdId])
@@ -867,3 +872,80 @@ model Cohabitant {
   @@map("tenant_cohabitants")
 }
 
+enum TenantMaterialType {
+  ID_CARD_FRONT
+  ID_CARD_BACK
+  HOUSEHOLD_COVER
+  HOUSEHOLD_SELF
+  EMPLOYMENT_CERT
+  MARRIAGE_CERT
+  DIVORCE_CERT
+  UNMARRIED_COMMITMENT
+}
+
+enum TenantReviewStage {
+  INITIAL
+  FINAL
+}
+
+enum ReviewConclusion {
+  PASS
+  REJECT
+}
+
+enum IdentityCardHolderType {
+  TENANT
+  COHABITANT
+}
+
+model TenantMaterial {
+  id           String           @id @default(uuid()) @db.Uuid
+  projectId    String           @map("project_id") @db.Uuid
+  tenantRefId  String           @map("tenant_ref_id") @db.Uuid
+  materialType TenantMaterialType @map("material_type")
+  fileId       String           @unique @map("file_id") @db.Uuid
+  fileBizType  FileBizType      @map("file_biz_type")
+  sealVerified Boolean          @default(false) @map("seal_verified")
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenant  Tenant    @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+  @@index([tenantRefId, materialType])
+  @@map("tenant_materials")
+}
+
+model TenantReviewRecord {
+  id                 String            @id @default(uuid()) @db.Uuid
+  projectId          String            @map("project_id") @db.Uuid
+  tenantRefId        String            @map("tenant_ref_id") @db.Uuid
+  reviewStage        TenantReviewStage @map("review_stage")
+  conclusion         ReviewConclusion  @map("conclusion")
+  opinion            String
+  reviewerId         String            @map("reviewer_id") @db.Uuid
+  reviewerRole       InternalRoleCode  @map("reviewer_role")
+  reviewerNameMasked String            @map("reviewer_name_masked")
+  externalRefNo      String?           @map("external_ref_no")
+  reviewedAt         DateTime          @map("reviewed_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+
+  @@index([tenantRefId, reviewedAt])
+  @@map("tenant_review_records")
+}
+
+model IdentityCardRegistry {
+  id               String                @id @default(uuid()) @db.Uuid
+  idCardBlindIndex String                @unique @map("id_card_blind_index")
+  projectId        String                @map("project_id") @db.Uuid
+  holderType       IdentityCardHolderType @map("holder_type")
+  holderId         String                @map("holder_id") @db.Uuid
+  tenantRefId      String                @map("tenant_ref_id") @db.Uuid
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([tenantRefId])
+  @@map("identity_card_registries")
+}
