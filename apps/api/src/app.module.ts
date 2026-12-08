@@ -7,12 +7,13 @@ import { PrismaService } from './common/prisma.service';
 import { FilesModule } from './files/files.module';
 import { HealthController } from './health.controller';
 import { NotificationModule } from './notification/notification.module';
+import { PricingModule } from './pricing/pricing.module';
 import { PropertyModule } from './property/property.module';
 import { RoomLifecycleModule } from './room-lifecycle/room-lifecycle.module';
 import { TenantModule } from './tenant/tenant.module';
 
 @Module({
-  imports: [AuditModule.forRoot(), AuthModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot()],
+  imports: [AuditModule.forRoot(), AuthModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PricingModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
