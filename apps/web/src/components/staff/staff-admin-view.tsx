@@ -10,6 +10,7 @@ import {
   STAFF_ROLE_LABELS,
   createStaff,
   dataScopeOptions,
+  defaultDataScopeMode,
   describeStaffError,
   fetchStaffList,
   formatProjectScope,
@@ -192,7 +193,10 @@ function CreateStaffDialog({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [draft, setDraft] = useState<CreateStaffDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<CreateStaffDraft>({
+    ...EMPTY_DRAFT,
+    dataScopeMode: defaultDataScopeMode(projectOptions.length > 0),
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -338,7 +342,7 @@ function CreateStaffDialog({
               <MwSelect
                 aria-label="数据范围"
                 value={draft.dataScopeMode}
-                options={dataScopeOptions()}
+                options={dataScopeOptions(projectOptions.length > 0)}
                 onChange={(event) => patch({ dataScopeMode: event.target.value as CreateStaffDraft['dataScopeMode'] })}
               />
             </div>
@@ -346,7 +350,7 @@ function CreateStaffDialog({
               <span className="text-[12.5px] font-medium text-mw-ink2">指定项目</span>
               {projectOptions.length === 0 ? (
                 <span className="text-[11.5px] leading-4 text-mw-ink3">
-                  暂无项目可选项（/api/v1/property/projects 接口尚未提供）。
+                  项目列表接口（/api/v1/property/projects）尚未接通，真实模式暂仅支持「全部项目」数据范围。
                 </span>
               ) : (
                 <div className="flex flex-wrap gap-3">
