@@ -64,6 +64,10 @@
     "./rent-pricing": {
       "types": "./src/rent-pricing.ts",
       "default": "./src/rent-pricing.ts"
+    },
+    "./checkout-settlement": {
+      "types": "./src/checkout-settlement.ts",
+      "default": "./src/checkout-settlement.ts"
     }
   },
   "scripts": {
