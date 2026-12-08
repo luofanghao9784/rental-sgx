@@ -395,6 +395,7 @@ model Project {
   contractParamConfigs    ContractParameterConfig[]
   contracts               Contract[]
   bills                   Bill[]
+  collections             Collection[]
 
   @@map("projects")
 }
@@ -1256,6 +1257,7 @@ model Contract {
   policeFilingLogs  ContractPoliceFilingLog[]
   lifecycleLogs     ContractLifecycleLog[]
   bills             Bill[]
+  collections       Collection[]
 
   @@index([projectId, status, housingFilingStatus])
   @@index([roomId, status])
@@ -1380,7 +1382,9 @@ model Bill {
   contract  Contract   @relation(fields: [contractId], references: [id], onDelete: Cascade)
   room      Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
   tenant    Tenant     @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
-  billLines BillLine[]
+  billLines   BillLine[]
+  waivers     BillWaiver[]
+  collections Collection[]
 
   @@unique([contractId, billKind, periodNo])
   @@index([projectId, status, dueDate])
@@ -1401,4 +1405,52 @@ model BillLine {
 
   @@index([billId, lineKind])
   @@map("bill_lines")
+}
+
+enum CollectionChannel {
+  CORPORATE_TRANSFER
+  ONLINE_PAYMENT
+  CORPORATE_QR
+}
+
+model Collection {
+  id                String            @id @default(uuid()) @db.Uuid
+  projectId         String            @map("project_id") @db.Uuid
+  contractId        String            @map("contract_id") @db.Uuid
+  billId            String?           @map("bill_id") @db.Uuid
+  enterpriseBillId  String?           @map("enterprise_bill_id") @db.Uuid
+  amount            Decimal           @map("amount") @db.Decimal(14, 2)
+  collectionChannel CollectionChannel @map("collection_channel")
+  exemptApproval    Boolean           @default(false) @map("exempt_approval")
+  idempotencyKey    String            @map("idempotency_key")
+  operatorType      ActorType         @map("operator_type")
+  operatorId        String            @map("operator_id") @db.Uuid
+  operatorNameMasked String           @map("operator_name_masked")
+  collectedAt       DateTime          @map("collected_at") @db.Timestamptz(6)
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  bill     Bill?    @relation(fields: [billId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, idempotencyKey])
+  @@index([contractId, collectedAt])
+  @@map("collections")
+}
+
+model BillWaiver {
+  id               String    @id @default(uuid()) @db.Uuid
+  projectId        String    @map("project_id") @db.Uuid
+  billId           String    @map("bill_id") @db.Uuid
+  amount           Decimal   @map("amount") @db.Decimal(14, 2)
+  reason           String
+  idempotencyKey   String    @map("idempotency_key")
+  actorType        ActorType @map("actor_type")
+  actorId          String    @map("actor_id") @db.Uuid
+  actorNameMasked  String    @map("actor_name_masked")
+  waivedAt         DateTime  @map("waived_at") @db.Timestamptz(6)
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@unique([billId, idempotencyKey])
+  @@map("bill_waivers")
 }
