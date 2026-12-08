@@ -78,11 +78,30 @@ export const TBD_FILE_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('file:legal_hold', '#50', [PENDING, PENDING, PENDING, PENDING]),
 ];
 
+/**
+ * RQ-009 §3.2 智能电表操作码待签字扩展层（Issue #209）：与已签字基础矩阵分表维护，旧矩阵 22 行零改动。
+ * - smart_meter:read：LEASING/FINANCE 允许，BUSINESS_MANAGER/REGIONAL_MANAGER 待确认；
+ * - smart_meter:recharge：FINANCE 允许，LEASING 待确认，BUSINESS_MANAGER/REGIONAL_MANAGER 拒绝；
+ * - smart_meter:config / smart_meter:power_control / smart_meter:simulate_reading：均未签字，PENDING fail-closed。
+ * 全部 requiresProjectScope=true；拍板后整体迁入 PERMISSION_MATRIX 并同步矩阵操作数断言。
+ */
+export const TBD_SMART_METER_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('smart_meter:read', '#209', [ALLOW, ALLOW, PENDING, PENDING]),
+  row('smart_meter:config', '#209', [PENDING, PENDING, PENDING, PENDING]),
+  row('smart_meter:recharge', '#209', [PENDING, ALLOW, DENY, DENY]),
+  row('smart_meter:power_control', '#209', [PENDING, DENY, PENDING, PENDING]),
+  row('smart_meter:simulate_reading', '#209', [PENDING, DENY, PENDING, PENDING]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
-/** 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* 待签字扩展层（Guard 与业务服务统一读取此常量）。 */
-export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
+/** 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* + RQ-009 smart_meter:* 待签字扩展层（Guard 与业务服务统一读取此常量）。 */
+export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  ...EVALUATED_PERMISSION_MATRIX,
+  ...TBD_FILE_PERMISSION_MATRIX,
+  ...TBD_SMART_METER_PERMISSION_MATRIX,
+];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
