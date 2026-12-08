@@ -498,3 +498,132 @@ model ProjectHandoverBatch {
   @@unique([projectId, batchNo])
   @@map("project_handover_batches")
 }
+
+enum NotificationType {
+  RENT_PRE_DUE
+  RENT_OVERDUE_DAILY
+  METER_LOW_BALANCE
+  METER_DEPLETED_POWER_OFF
+  CONTRACT_EXPIRING_RENEWAL
+  CHECKOUT_ADVANCE_NOTICE
+  DEPOSIT_REFUND_DUE
+  DEPOSIT_REPLENISH_DUE
+  HOUSING_FILING_UNREGISTERED
+}
+
+enum NotificationChannel {
+  IN_APP_TODO
+  SMS
+  WECHAT_TEMPLATE
+}
+
+enum NotificationStatus {
+  PENDING
+  SENDING
+  DELIVERED
+  FAILED_RETRYING
+  DEAD_LETTER
+  CANCELLED
+}
+
+enum AlertSeverity {
+  WARN
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum MeterEpisodeStatus {
+  ACTIVE
+  RESOLVED
+}
+
+model NotificationRuleConfig {
+  id        String              @id @default(uuid()) @db.Uuid
+  projectId String              @map("project_id") @db.Uuid
+  type      NotificationType
+  enabled   Boolean             @default(true)
+  channel   NotificationChannel
+  params    Json
+  version   Int                 @default(0)
+  updatedBy String              @map("updated_by")
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([projectId, type, channel])
+  @@map("notification_rule_configs")
+}
+
+model NotificationDispatch {
+  id                  String              @id @default(uuid()) @db.Uuid
+  projectId           String              @map("project_id") @db.Uuid
+  roomId              String?             @map("room_id") @db.Uuid
+  type                NotificationType
+  targetType          String              @map("target_type")
+  targetId            String              @map("target_id")
+  recipientActorType  ActorType           @map("recipient_actor_type")
+  recipientId         String              @map("recipient_id")
+  recipientNameMasked String              @map("recipient_name_masked")
+  channel             NotificationChannel
+  windowKey           String              @map("window_key")
+  dedupKey            String              @unique @map("dedup_key")
+  status              NotificationStatus  @default(PENDING)
+  delivered           Boolean             @default(false)
+  retryCount          Int                 @default(0) @map("retry_count")
+  maxRetries          Int                 @map("max_retries")
+  nextRetryAt         DateTime?           @map("next_retry_at") @db.Timestamptz(6)
+  scheduledAt         DateTime            @map("scheduled_at") @db.Timestamptz(6)
+  sentAt              DateTime?           @map("sent_at") @db.Timestamptz(6)
+  lastErrorCode       String?             @map("last_error_code")
+  payloadSummary      Json                @map("payload_summary")
+  version             Int                 @default(0)
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  alerts              NotificationAlert[]
+
+  @@index([projectId, type, scheduledAt(sort: Desc)])
+  @@index([status, nextRetryAt])
+  @@index([targetType, targetId, status])
+  @@map("notification_dispatches")
+}
+
+model NotificationAlert {
+  id         String               @id @default(uuid()) @db.Uuid
+  dispatchId String               @map("dispatch_id") @db.Uuid
+  projectId  String               @map("project_id") @db.Uuid
+  roomId     String?              @map("room_id") @db.Uuid
+  type       NotificationType
+  severity   AlertSeverity
+  status     AlertStatus          @default(OPEN)
+  reasonCode String               @map("reason_code")
+  ackedBy    String?              @map("acked_by") @db.Uuid
+  ackedAt    DateTime?            @map("acked_at") @db.Timestamptz(6)
+  version    Int                  @default(0)
+  createdAt  DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  dispatch   NotificationDispatch @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status, createdAt(sort: Desc)])
+  @@map("notification_alerts")
+}
+
+model MeterAlertEpisode {
+  id                  String             @id @default(uuid()) @db.Uuid
+  projectId           String             @map("project_id") @db.Uuid
+  roomId              String             @map("room_id") @db.Uuid
+  meterId             String             @map("meter_id") @db.Uuid
+  lowBalanceSentCount Int                @default(0) @map("low_balance_sent_count")
+  powerOffSent        Boolean            @default(false) @map("power_off_sent")
+  status              MeterEpisodeStatus @default(ACTIVE)
+  lastTriggeredAt     DateTime?          @map("last_triggered_at") @db.Timestamptz(6)
+  version             Int                @default(0)
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([meterId, status])
+  @@map("meter_alert_episodes")
+}
