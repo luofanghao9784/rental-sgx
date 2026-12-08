@@ -14,6 +14,7 @@ import {
   FILES_POLICY_CONFIG,
   type FileCapabilitySwitches,
 } from './files.constants';
+import { FilesDownloadService } from './files.download.service';
 import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
 import { FilesScanController } from './files-scan.controller';
@@ -41,6 +42,7 @@ export class FilesModule {
         { provide: FILES_POLICY_CONFIG, useValue: options.policyConfig ?? FILES_DEFAULT_POLICY_CONFIG },
         { provide: FILES_CAPABILITY_SWITCHES, useValue: { ...FILES_DEFAULT_CAPABILITY_SWITCHES, ...options.capabilitySwitches } },
         FilesService,
+        FilesDownloadService,
         SharedStaffAndEntrustAuthGuard,
         RbacPermissionGuard,
         ProjectScopeGuard,

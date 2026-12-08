@@ -14,7 +14,7 @@ import { PrismaService } from '../../src/common/prisma.service';
 import { ExternalAuthModule } from '../../src/external-auth/external-auth.module';
 import { FILES_DEFAULT_POLICY_CONFIG } from '../../src/files/files.constants';
 import { FilesModule } from '../../src/files/files.module';
-import { FILE_BIZ_TYPES, FileAssetMetadataSchema } from '../../src/files/files.schemas';
+import { DownloadUrlResponseSchema, FILE_BIZ_TYPES, FileAssetMetadataSchema } from '../../src/files/files.schemas';
 import { InMemoryObjectStorage } from '../../src/files/object-storage.memory';
 import { HealthController } from '../../src/health.controller';
 
@@ -257,6 +257,130 @@ describe('扫描回调与隔离（真 PG 集成，P-02 AC-02/AC-06）', () => {
       expect(res.body.error?.code).toBe('AUDIT_WRITE_FAILED');
       expect(res.body.data).toBeUndefined();
       expect((await prisma.fileAsset.findUniqueOrThrow({ where: { id: fileId } })).scanStatus).toBe('PENDING_SCAN');
+    } finally {
+      await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
+    }
+  });
+});
+
+describe('文件详情与下载链接鉴权链（真 PG 集成，P-02 AC-03/AC-04/AC-06）', () => {
+  const fileUrl = (projectId: string, fileId: string) => `/api/v1/projects/${projectId}/files/${fileId}`;
+  const downloadUrlPath = (projectId: string, fileId: string) => `${fileUrl(projectId, fileId)}/download-url`;
+  const scanPath = (fileId: string) => `/api/v1/files/${fileId}/scan-result`;
+  async function uploadAs(token: string, projectId: string, overrides: Record<string, unknown> = {}): Promise<string> {
+    const res = await req('POST', projectFilesUrl(projectId), { token, headers: idemKey('dl'), body: uploadBody(overrides) });
+    expect(res.status).toBe(201);
+    return (res.body.data as { fileId: string }).fileId;
+  }
+  async function uploadCleanFile(overrides: Record<string, unknown> = {}): Promise<string> {
+    const fileId = await uploadAs(leasingToken, projectAId, overrides);
+    const scan = await req('POST', scanPath(fileId), { token: leasingToken, headers: idemKey('dl-scan'), body: { status: 'CLEAN', engine: '测试-勿用-扫描引擎' } });
+    expect(scan.status).toBe(200);
+    return fileId;
+  }
+  const readAuditsOf = (fileId: string) =>
+    prisma.auditLog.findMany({ where: { resourceId: fileId, actionCode: { in: ['file:download', 'document:view_original'] } } });
+
+  it('CLEAN 普通附件签发 300 秒签名链接并同步写 file:download 读审计', async () => {
+    const fileId = await uploadCleanFile();
+    expect(await readAuditsOf(fileId)).toHaveLength(0);
+    const res = await req('GET', downloadUrlPath(projectAId, fileId), { token: leasingToken });
+    expect(res.status).toBe(200);
+    const data = DownloadUrlResponseSchema.parse(res.body.data);
+    expect(data).toMatchObject({ fileId, accessMode: 'SIGNED_URL', expiresAt: new Date(clock.now().getTime() + 300_000).toISOString() });
+    expect(data.downloadUrl.startsWith('https://')).toBe(true);
+    const audits = await readAuditsOf(fileId);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toMatchObject({ actionCode: 'file:download', resourceType: 'FILE_ASSET', resourceId: fileId, projectId: projectAId, actorType: 'INTERNAL_STAFF', outcome: 'SUCCESS' });
+  });
+
+  it('元数据详情仅返回 12 个脱敏字段（无 objectKey/文件名）且不写读审计', async () => {
+    const fileId = await uploadCleanFile();
+    const res = await req('GET', fileUrl(projectAId, fileId), { token: leasingToken });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.data ?? {}).sort()).toEqual(['bizType', 'fileId', 'lifecycleStatus', 'mimeType', 'projectId', 'roomId', 'scanStatus', 'sensitivity', 'sha256', 'sizeBytes', 'uploadedAt', 'version']);
+    expect(res.body.data).not.toHaveProperty('objectKey');
+    expect(res.body.data).not.toHaveProperty('safeDisplayName');
+    expect(res.body.data).not.toHaveProperty('originalFilenameCipher');
+    expect(await readAuditsOf(fileId)).toHaveLength(0);
+  });
+
+  it('未授权项目 B 的 EXISTING/MISSING 同构 403；授权项目 A 内跨项目或已软删 fileId 统一 404 无侧信道', async () => {
+    const leasingTokenB = await createStaffToken(['LEASING'], [projectBId]);
+    const fileB = await uploadAs(leasingTokenB, projectBId);
+    const existing = await req('GET', downloadUrlPath(projectBId, fileB), { token: leasingToken });
+    const missing = await req('GET', downloadUrlPath(projectBId, randomUUID()), { token: leasingToken });
+    expect(existing.status).toBe(403);
+    expect(missing.status).toBe(403);
+    expect(existing.body.error).toEqual(missing.body.error);
+    expect(existing.body.data).toBeUndefined();
+    expect(missing.body.data).toBeUndefined();
+    expect(await readAuditsOf(fileB)).toHaveLength(0);
+
+    const crossProject = await req('GET', downloadUrlPath(projectAId, fileB), { token: leasingToken });
+    expect(crossProject.status).toBe(404);
+    expect(crossProject.body.error?.code).toBe('FILE_NOT_FOUND');
+    const missingInA = await req('GET', downloadUrlPath(projectAId, randomUUID()), { token: leasingToken });
+    expect(missingInA.status).toBe(404);
+    expect(missingInA.body.error?.code).toBe('FILE_NOT_FOUND');
+    expect(await readAuditsOf(fileB)).toHaveLength(0);
+
+    const softDeleted = await uploadCleanFile();
+    await prisma.fileAsset.update({ where: { id: softDeleted }, data: { lifecycleStatus: 'SOFT_DELETED' } });
+    const soft = await req('GET', downloadUrlPath(projectAId, softDeleted), { token: leasingToken });
+    expect(soft.status).toBe(404);
+    expect(soft.body.error?.code).toBe('FILE_NOT_FOUND');
+  });
+
+  it('PENDING_SCAN 禁止下载，INFECTED/QUARANTINED 返回 FILE_INFECTED_QUARANTINED 且零读审计', async () => {
+    const pending = await uploadAs(leasingToken, projectAId);
+    const pendingRes = await req('GET', downloadUrlPath(projectAId, pending), { token: leasingToken });
+    expect(pendingRes.status).toBe(403);
+    expect(pendingRes.body.error?.code).toBe('FILE_SCAN_PENDING');
+    const infected = await uploadAs(leasingToken, projectAId);
+    const scan = await req('POST', scanPath(infected), { token: leasingToken, headers: idemKey('dl-scan'), body: { status: 'INFECTED', engine: '测试-勿用-扫描引擎' } });
+    expect(scan.status).toBe(200);
+    const infectedRes = await req('GET', downloadUrlPath(projectAId, infected), { token: leasingToken });
+    expect(infectedRes.status).toBe(403);
+    expect(infectedRes.body.error?.code).toBe('FILE_INFECTED_QUARANTINED');
+    expect(await readAuditsOf(pending)).toHaveLength(0);
+    expect(await readAuditsOf(infected)).toHaveLength(0);
+  });
+
+  it('FINANCE/CLIENT_READONLY 越权 403、未认证 401，均不写读审计', async () => {
+    const fileId = await uploadCleanFile();
+    const finance = await req('GET', downloadUrlPath(projectAId, fileId), { token: financeToken });
+    expect(finance.status).toBe(403);
+    expect(finance.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const clientToken = await createClientToken();
+    const client = await req('GET', downloadUrlPath(projectAId, fileId), { token: clientToken });
+    expect(client.status).toBe(403);
+    expect(client.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const anonymous = await req('GET', downloadUrlPath(projectAId, fileId));
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    expect(await readAuditsOf(fileId)).toHaveLength(0);
+  });
+
+  it('证件原件禁止普通 file:download 通道，document:view_original 未签字前一律 403', async () => {
+    const fileId = await uploadCleanFile({ bizType: 'TENANT_ID_ORIGINAL' });
+    const download = await req('GET', downloadUrlPath(projectAId, fileId), { token: leasingToken });
+    expect(download.status).toBe(403);
+    expect(download.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const metadata = await req('GET', fileUrl(projectAId, fileId), { token: leasingToken });
+    expect(metadata.status).toBe(403);
+    expect(metadata.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(await readAuditsOf(fileId)).toHaveLength(0);
+  });
+
+  it('读审计写入失败时阻断下载链接签发并返回 500 AUDIT_WRITE_FAILED', async () => {
+    const fileId = await uploadCleanFile();
+    await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs" RENAME TO "audit_logs_off"`);
+    try {
+      const res = await req('GET', downloadUrlPath(projectAId, fileId), { token: leasingToken });
+      expect(res.status).toBe(500);
+      expect(res.body.error?.code).toBe('AUDIT_WRITE_FAILED');
+      expect(res.body.data).toBeUndefined();
     } finally {
       await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
     }
