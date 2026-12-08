@@ -35,3 +35,14 @@ export const pricingRuleListQuerySchema = z
   });
 
 export type PricingRuleListQuery = z.infer<typeof pricingRuleListQuerySchema>;
+
+/** GET /rooms/:roomId/pricing 查询参数（RQ-003 §6.2）。 */
+export const pricingRoomQuerySchema = z.object({ leaseMode: pricingLeaseModeSchema.optional() });
+
+/** POST /rooms/:roomId/pricing/preview 请求体：单价十进制字符串，禁止 JSON number（RQ-003 §6.1）。 */
+export const pricingRoomPreviewBodySchema = z
+  .object({ unitPrice: pricingMoneySchema, leaseMode: pricingLeaseModeSchema.optional() })
+  .strict();
+
+export type PricingRoomQuery = z.infer<typeof pricingRoomQuerySchema>;
+export type PricingRoomPreviewBody = z.infer<typeof pricingRoomPreviewBodySchema>;
