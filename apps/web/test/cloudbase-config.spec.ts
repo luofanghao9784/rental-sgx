@@ -75,3 +75,65 @@ describe('腾讯云 CloudBase 云托管部署配置', () => {
     expect('version' in config).toBe(false);
   });
 });
+
+// Issue #294：CloudBase 测试环境需要真实登录，单镜像内同时跑 PostgreSQL 16 + API + Web。
+describe('测试环境真实登录镜像（Issue #294）', () => {
+  const readRepoFile = (relativePath: string) => readFileSync(path.join(repoRoot, relativePath), 'utf-8');
+
+  it('Dockerfile 在 Web 之外构建 API、预生成 Prisma Client，并以 PostgreSQL 16 为运行基座', () => {
+    const dockerfile = readRepoFile('Dockerfile');
+    expect(dockerfile).toContain('FROM postgres:16-alpine');
+    expect(dockerfile).toContain('pnpm --filter @sgx/api build');
+    expect(dockerfile).toContain('pnpm --filter @sgx/api deploy --prod=false');
+    expect(dockerfile).toContain('prisma generate --schema prisma/schema.prisma');
+    expect(dockerfile).toContain('ENTRYPOINT ["/app/deploy/staging-entrypoint.sh"]');
+    // 真实登录：原型模式必须在镜像内默认关闭（CloudBase CLI 不透传 build args）。
+    expect(dockerfile).toContain('ARG NEXT_PUBLIC_PROTOTYPE_MODE=false');
+    // API 依赖 domain-rules 的 build 产物，构建顺序必须是先 domain-rules 再 api。
+    expect(dockerfile.indexOf('pnpm --filter @sgx/domain-rules build && pnpm --filter @sgx/web build')).toBeLessThan(
+      dockerfile.indexOf('pnpm --filter @sgx/api build'),
+    );
+  });
+
+  it('staging-entrypoint.sh 以最小权限角色启动 API，先迁移后种子，再拉起双进程', () => {
+    const entrypoint = readRepoFile('deploy/staging-entrypoint.sh');
+    expect(entrypoint).toContain('initdb');
+    expect(entrypoint).toContain('NOBYPASSRLS');
+    expect(entrypoint).toContain('prisma migrate deploy');
+    expect(entrypoint).toContain('node prisma/seed-staging.mjs');
+    expect(entrypoint).toContain('AUTH_JWT_SECRET');
+    expect(entrypoint).toContain('NOBYPASSRLS');
+    expect(entrypoint).toContain('node "$API_DIR/dist/main.js"');
+    expect(entrypoint).toContain('node apps/web/server.js');
+    // API 运行账号与迁移账号分离，保留 RLS 口径。
+    expect(entrypoint).toContain('sgx_app');
+    expect(entrypoint).toContain('sgx_migrator');
+  });
+
+  it('seed-staging.mjs 只从环境变量取口令且不打印口令', () => {
+    const seed = readRepoFile('apps/api/prisma/seed-staging.mjs');
+    expect(seed).toContain('STAGING_SEED_PASSWORD');
+    expect(seed).toContain('staffAccount');
+    expect(seed).toContain('staffRoleBinding');
+    expect(seed).not.toContain('console.log(seed.passwordHash');
+  });
+
+  it('deploy-staging.yml 注入登录环境变量、限制单实例，并在冒烟中验证真实登录', () => {
+    const workflow = readRepoFile('.github/workflows/deploy-staging.yml');
+    expect(workflow).toContain('--env-params');
+    expect(workflow).toContain('AUTH_JWT_SECRET');
+    expect(workflow).toContain('AUTH_PII_KEY');
+    expect(workflow).toContain('STAGING_SEED_PASSWORD');
+    expect(workflow).toContain('--min-num 1');
+    expect(workflow).toContain('--max-num 1');
+    expect(workflow).toContain('STAGING_STAFF_USERNAME');
+    expect(workflow).toContain('STAGING_STAFF_PASSWORD');
+  });
+
+  it('PR 级镜像检查 workflow 存在，会构建镜像并验证真实登录接口', () => {
+    const workflow = readRepoFile('.github/workflows/deploy-image-check.yml');
+    expect(workflow).toContain('docker build');
+    expect(workflow).toContain('docker run');
+    expect(workflow).toContain('/api/v1/auth/login');
+  });
+});
