@@ -78,6 +78,14 @@ export const TBD_FILE_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('file:legal_hold', '#50', [PENDING, PENDING, PENDING, PENDING]),
 ];
 
+/**
+ * RQ-005 §3.2 tenant:read 待签字扩展层（TBD-RQ005-09 未拍板）：与已签字矩阵分表维护，不扩 RUNTIME_PERMISSION_MATRIX 常量长度。
+ * LEASING 允许租客只读；FINANCE/BUSINESS_MANAGER/REGIONAL_MANAGER 未签字保持 PENDING（fail-closed 403），且绑定项目范围。
+ */
+export const TBD_TENANT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('tenant:read', '#12', [ALLOW, PENDING, PENDING, PENDING]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
@@ -85,8 +93,11 @@ export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [..
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
+/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
+const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...RUNTIME_PERMISSION_MATRIX, ...TBD_TENANT_PERMISSION_MATRIX];
+
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
-  return RUNTIME_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
+  return LOOKUP_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
 }
 
 export const FAIL_CLOSED_MULTI_ROLE_STRATEGY: RoleDecisionMergeStrategy = Object.freeze({
