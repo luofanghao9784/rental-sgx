@@ -6,7 +6,9 @@ import { ProjectScopeGuard, RbacPermissionGuard } from '../auth/rbac.guards';
 import { InMemoryIdempotencyStore, type IdempotencyStorePort } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
-import { SMART_METER_GATEWAY_PORT, type SmartMeterGatewayPort } from '../notification/notification.rules';
+import { NOTIFICATION_CHANNEL_PORT, SMART_METER_GATEWAY_PORT, type NotificationChannelPort, type SmartMeterGatewayPort } from '../notification/notification.rules';
+import { DEFAULT_METER_NOTIFICATION_CHANNEL, MeterAlertService } from './meter-alert.service';
+import { NOOP_METER_RECIPIENT_RESOLVER, SMART_METER_RECIPIENT_RESOLVER_PORT, type MeterRecipientResolverPort } from './meter-recipient.port';
 import { METER_WRITE_IDEMPOTENCY_STORE } from './meter-write-support';
 import { MeterPowerService } from './meter-power.service';
 import { MeterReadingService } from './meter-reading.service';
@@ -22,6 +24,8 @@ export interface SmartMeterModuleOptions {
   tenantRoomAccessPort?: MeterTenantRoomAccessPort;
   tariffIdempotencyStore?: IdempotencyStorePort;
   gateway?: SmartMeterGatewayPort;
+  recipientResolver?: MeterRecipientResolverPort;
+  notificationChannel?: NotificationChannelPort;
 }
 
 @Module({})
@@ -43,7 +47,10 @@ export class SmartMeterModule {
         MeterPowerService,
         MeterReadingService,
         MeterTariffService,
+        MeterAlertService,
         { provide: SMART_METER_TENANT_ROOM_ACCESS_PORT, useValue: options.tenantRoomAccessPort ?? DENY_ALL_TENANT_ROOM_ACCESS },
+        { provide: SMART_METER_RECIPIENT_RESOLVER_PORT, useValue: options.recipientResolver ?? NOOP_METER_RECIPIENT_RESOLVER },
+        { provide: NOTIFICATION_CHANNEL_PORT, useValue: options.notificationChannel ?? DEFAULT_METER_NOTIFICATION_CHANNEL },
         options.gateway === undefined
           ? { provide: SMART_METER_GATEWAY_PORT, useExisting: SimulatedSmartMeterGatewayAdapter }
           : { provide: SMART_METER_GATEWAY_PORT, useValue: options.gateway },
