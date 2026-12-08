@@ -4,6 +4,7 @@ import { AuditLogWriter } from '../audit/audit-log.writer';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { InMemoryIdempotencyStore } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
+import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { PropertyReadController } from './property-read.controller';
 import { PropertyReadService } from './property-read.service';
 import { DOOR_LOCK_GATEWAY_PORT, type DoorLockGatewayPort } from './ports/door-lock-gateway.port';
@@ -28,6 +29,7 @@ export class PropertyModule {
         InternalAuthGuard,
         PropertyReadService,
         PropertyWriteService,
+        FileAssetBindingService,
         AuditLogWriter,
         { provide: PROPERTY_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
