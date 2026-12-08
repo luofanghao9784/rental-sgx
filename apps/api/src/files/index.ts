@@ -1,3 +1,4 @@
+export * from './file-asset-binding.service';
 export * from './files.constants';
 export * from './files.module';
 export * from './files-scan.controller';
