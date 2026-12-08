@@ -107,6 +107,7 @@
     },
     "./broadband-rules": {
       "types": "./src/broadband-rules.ts",
+      "require": "./dist/broadband-rules.js",
       "default": "./src/broadband-rules.ts"
     }
   },
