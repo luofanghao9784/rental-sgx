@@ -157,3 +157,14 @@ export const broadbandActionSchema = z
   .strict();
 
 export type BroadbandActionInput = z.infer<typeof broadbandActionSchema>;
+
+/** POST /rooms/:roomId/door-lock/{grant,revoke}（RQ-002 §4.4、§6.2）：房号/房态不可经此接口修改，expectedVersion 必传。 */
+export const doorLockActionSchema = z
+  .object({
+    contractId: z.string().uuid().optional(),
+    remark: z.string().trim().max(200).optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type DoorLockActionBody = z.infer<typeof doorLockActionSchema>;

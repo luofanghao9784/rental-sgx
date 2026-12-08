@@ -4,6 +4,7 @@ import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rule
 import { maskName } from '@sgx/domain-rules/masking';
 import { PROPERTY_RULE_ERROR_CODES, PropertyRuleError, canModifyFurnitureList, evaluateFurnitureReadiness, validateFurnitureItems, type PropertyRoomStatus } from '@sgx/domain-rules/property-rules';
 import { BROADBAND_RULE_ERROR_CODES, resolveBroadbandTransition, type BroadbandPaymentMethod, type BroadbandStatus } from '@sgx/domain-rules/broadband-rules';
+import { DOOR_LOCK_RULE_ERROR_CODES, resolveDoorLockTransition, type DoorLockStatus } from '@sgx/domain-rules/door-lock-rules';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
 import { AuditLogWriter } from '../audit/audit-log.writer';
@@ -11,8 +12,9 @@ import type { InternalActorContext } from '../auth/auth.constants';
 import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
+import { DOOR_LOCK_GATEWAY_PORT, DoorLockGatewayError, type DoorLockGatewayPort } from './ports/door-lock-gateway.port';
 import { PropertyReadService } from './property-read.service';
-import type { BroadbandActionInput, BuildingCreateInput, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
+import type { BroadbandActionInput, BuildingCreateInput, DoorLockActionBody, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -86,6 +88,15 @@ export interface BroadbandActionPayload {
   broadbandStatus: BroadbandStatus;
   paymentMethod: BroadbandPaymentMethod | null;
   eventId: string;
+  version: number;
+}
+
+// RQ-002 §6.2 POST /rooms/:roomId/door-lock/{grant,revoke} 响应；失败不返回本载荷（504/502）。
+export interface DoorLockPayload {
+  roomId: string;
+  doorLockStatus: DoorLockStatus;
+  eventId: string;
+  gatewayRefId: string | null;
   version: number;
 }
 
@@ -169,6 +180,7 @@ export class PropertyWriteService {
     @Inject(PROPERTY_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
     private readonly auditWriter: AuditLogWriter,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
+    @Inject(DOOR_LOCK_GATEWAY_PORT) private readonly doorLockGateway: DoorLockGatewayPort,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(prisma as unknown as PrismaLikeClient<Prisma.TransactionClient>);
   }
@@ -524,5 +536,138 @@ export class PropertyWriteService {
       },
     });
     return assertIdempotentResult(result, expectedFingerprint);
+  }
+
+  /**
+   * POST /rooms/:roomId/door-lock/{grant,revoke}（RQ-002 §4.4、§6.2、§7 AC-3）：门锁状态机 + 'room' 咨询锁 + 幂等键 + version CAS。
+   * 网关超时/失败（模拟桩）不推进门锁状态与版本、不写成功事件、不写幂等记录（允许同键重试），
+   * 另起独立事务落失败事件与 FAILURE 审计后再返回 504/502，避免回滚把失败证据一并抹掉。
+   */
+  async doorLockAction(
+    roomId: string,
+    action: 'GRANT' | 'REVOKE',
+    input: DoorLockActionBody,
+    idempotencyKey: string | undefined,
+    actor: InternalActorContext | undefined,
+    requestId: string,
+  ): Promise<DoorLockPayload> {
+    if (!actor) throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未认证');
+    const expectedFingerprint = fingerprint({ kind: 'room:door_lock:action', roomId, action, ...input });
+    const result = await executeGuardedWrite<IdempotentResult<DoorLockPayload>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'room', resourceId: roomId },
+      idempotencyScope: `property:room:door_lock:${action.toLowerCase()}`,
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const room = await tx.client.room.findUnique({
+          where: { id: roomId },
+          select: { id: true, projectId: true, doorLockStatus: true, version: true },
+        });
+        if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+        const decision = resolveDoorLockTransition({ currentStatus: room.doorLockStatus as DoorLockStatus, action });
+        if (!decision.ok || decision.errorCode !== null) {
+          throw new DomainHttpException(409, decision.errorCode ?? DOOR_LOCK_RULE_ERROR_CODES.ALREADY_REVOKED, '门锁状态流转不合法');
+        }
+        const command = { projectId: room.projectId, roomId, idempotencyKey: idempotencyKey ?? '' };
+        let gateway: { gatewayRefId: string; credentialDigest: string | null };
+        try {
+          if (action === 'GRANT') {
+            const granted = await this.doorLockGateway.grantPassword(command);
+            gateway = { gatewayRefId: granted.gatewayRefId, credentialDigest: granted.credentialDigest };
+          } else {
+            const revokedResult = await this.doorLockGateway.revokePassword(command);
+            gateway = { gatewayRefId: revokedResult.gatewayRefId, credentialDigest: null };
+          }
+        } catch (error) {
+          const kind = error instanceof DoorLockGatewayError ? error.kind : 'FAILED';
+          await this.recordDoorLockFailure(room, action, kind, input, actor, requestId, idempotencyKey);
+          if (kind === 'TIMEOUT') throw new DomainHttpException(504, 'LOCK_GATEWAY_TIMEOUT', '门锁网关超时，请稍后重试');
+          throw new DomainHttpException(502, 'LOCK_GATEWAY_FAILED', '门锁网关操作失败，请稍后重试');
+        }
+        const updated = await tx.client.room.updateMany({
+          where: { id: roomId, version: input.expectedVersion },
+          data: { doorLockStatus: decision.nextStatus, version: { increment: 1 } },
+        });
+        if (updated.count === 0) throw new DomainHttpException(409, 'VERSION_CONFLICT', '房间版本已变更，请刷新后重试');
+        const event = await tx.client.roomDoorLockEvent.create({
+          data: {
+            projectId: room.projectId,
+            roomId,
+            contractId: input.contractId ?? null,
+            action,
+            gatewayResult: 'SUCCESS',
+            gatewayRefId: gateway.gatewayRefId,
+            credentialDigest: gateway.credentialDigest,
+            operatorId: actor.staffId,
+            operatedAt: this.clock.now(),
+            remark: input.remark ?? null,
+          },
+        });
+        const auditActor = { actorType: 'INTERNAL_STAFF' as const, actorId: actor.staffId, actorName: maskName(actor.staffId), actorRoles: actor.roles };
+        await this.auditWriter.record(tx.client, {
+          actor: auditActor,
+          actionCode: action === 'GRANT' ? 'room:lock_grant' : 'room:lock_revoke',
+          resourceType: 'ROOM',
+          resourceId: roomId,
+          projectId: room.projectId,
+          roomId,
+          beforeSnapshot: { doorLockStatus: room.doorLockStatus, version: room.version },
+          afterSnapshot: { doorLockStatus: decision.nextStatus, version: room.version + 1 },
+          money: null,
+          requestId,
+          idempotencyKey: idempotencyKey ?? null,
+          outcome: 'SUCCESS',
+        });
+        return {
+          fingerprint: expectedFingerprint,
+          value: { roomId, doorLockStatus: decision.nextStatus, eventId: event.id, gatewayRefId: gateway.gatewayRefId, version: room.version + 1 },
+        };
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
+  }
+
+  private async recordDoorLockFailure(
+    room: { id: string; projectId: string; doorLockStatus: string; version: number },
+    action: 'GRANT' | 'REVOKE',
+    kind: 'TIMEOUT' | 'FAILED',
+    input: DoorLockActionBody,
+    actor: InternalActorContext,
+    requestId: string,
+    idempotencyKey: string | undefined,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (failureTx) => {
+      await failureTx.roomDoorLockEvent.create({
+        data: {
+          projectId: room.projectId,
+          roomId: room.id,
+          contractId: input.contractId ?? null,
+          action,
+          gatewayResult: kind,
+          gatewayRefId: null,
+          credentialDigest: null,
+          operatorId: actor.staffId,
+          operatedAt: this.clock.now(),
+          remark: input.remark ?? null,
+        },
+      });
+      const auditActor = { actorType: 'INTERNAL_STAFF' as const, actorId: actor.staffId, actorName: maskName(actor.staffId), actorRoles: actor.roles };
+      await this.auditWriter.record(failureTx, {
+        actor: auditActor,
+        actionCode: action === 'GRANT' ? 'room:lock_grant' : 'room:lock_revoke',
+        resourceType: 'ROOM',
+        resourceId: room.id,
+        projectId: room.projectId,
+        roomId: room.id,
+        beforeSnapshot: { doorLockStatus: room.doorLockStatus, version: room.version },
+        afterSnapshot: null,
+        money: null,
+        requestId,
+        idempotencyKey: idempotencyKey ?? null,
+        outcome: 'FAILURE',
+        reason: kind,
+      });
+    });
   }
 }
