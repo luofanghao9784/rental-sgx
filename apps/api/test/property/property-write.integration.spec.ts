@@ -27,6 +27,7 @@ const withSchema = (rawUrl: string, schema: string) => {
   return url.toString();
 };
 const clock = createFixedClock('2026-12-08');
+const buildingBody = (overrides: Record<string, unknown> = {}) => ({ code: '测试-勿用-新楼', name: '测试-勿用-新楼', floorCount: 28, roomsPerFloor: 8, ...overrides });
 const VALID_PROJECT_BODY = {
   code: '测试-勿用-NEW-PROJECT',
   name: '测试-勿用-新建项目',
@@ -104,6 +105,7 @@ beforeEach(async () => {
   const suffix = randomUUID().slice(0, 8);
   const projectA = await prisma.project.create({ data: { code: `测试-勿用-PA-${suffix}`, name: '测试-勿用-项目A', contractedAreaSqm: '32015.20', handoverDate: new Date('2026-12-31') } });
   projectAId = projectA.id;
+  await prisma.building.create({ data: { projectId: projectA.id, code: '15栋', name: '测试-勿用-15栋', floorCount: 28, roomsPerFloor: 8 } });
 });
 
 describe('RQ-002 建项目：project:create 为待确认单元格（PENDING fail-closed），强制 ALL_PROJECTS', () => {
@@ -147,5 +149,88 @@ describe('RQ-002 建项目：project:create 为待确认单元格（PENDING fail
       expect(errorCode).toBe('VACANT_DAYS_READONLY');
     }
     assertNoVacantDays(VALID_PROJECT_BODY);
+  });
+});
+describe('RQ-002 建楼栋：POST /projects/:projectId/buildings（room:write + 项目范围 + 幂等）', () => {
+  it('幂等键缺失/过短分别 400 IDEMPOTENCY_KEY_REQUIRED / IDEMPOTENCY_KEY_TOO_SHORT 且零写入', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const missing = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody() });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const tooShort = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody(), idempotencyKey: 'short-key' });
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect(await prisma.building.count({ where: { projectId: projectAId } })).toBe(1);
+  });
+
+  it('201 返回 version=0；同幂等键重放返回同一楼栋；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const key = randomUUID();
+    const first = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody(), idempotencyKey: key });
+    expect(first.status).toBe(201);
+    const firstData = first.body.data as { id: string; projectId: string; code: string; floorCount: number; roomsPerFloor: number; version: number };
+    expect(firstData.projectId).toBe(projectAId);
+    expect(firstData.code).toBe('测试-勿用-新楼');
+    expect(firstData.version).toBe(0);
+    const replay = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody(), idempotencyKey: key });
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as { id: string }).id).toBe(firstData.id);
+    expect(await prisma.building.count({ where: { projectId: projectAId } })).toBe(2);
+    const conflict = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody({ floorCount: 29 }), idempotencyKey: key });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('重复楼栋号 409 BUILDING_CODE_DUPLICATED；跨项目（存在/不存在）统一 403 AUTH_FORBIDDEN 且零写入', async () => {
+    const allToken = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const duplicated = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token: allToken, body: buildingBody({ code: '15栋' }), idempotencyKey: randomUUID() });
+    expect(duplicated.status).toBe(409);
+    expect(duplicated.body.error?.code).toBe('BUILDING_CODE_DUPLICATED');
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PB-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    for (const targetProjectId of [projectB.id, randomUUID()]) {
+      const res = await req('POST', `/api/v1/projects/${targetProjectId}/buildings`, { token: assignedToken, body: buildingBody(), idempotencyKey: randomUUID() });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+      expect(res.body.data).toBeUndefined();
+    }
+    expect(await prisma.building.count({ where: { projectId: projectAId } })).toBe(1);
+    expect(await prisma.building.count({ where: { projectId: projectB.id } })).toBe(0);
+  });
+
+  it('vacantDays/vacant_days 载荷 400 VACANT_DAYS_READONLY；非法字段 400 VALIDATION_ERROR', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    for (const payload of [buildingBody({ vacantDays: 3 }), buildingBody({ meta: { vacant_days: 3 } })]) {
+      const res = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VACANT_DAYS_READONLY');
+    }
+    for (const payload of [buildingBody({ floorCount: 0 }), buildingBody({ roomsPerFloor: 100 }), buildingBody({ code: 123 })]) {
+      const res = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VALIDATION_ERROR');
+    }
+    expect(await prisma.building.count({ where: { projectId: projectAId } })).toBe(1);
+  });
+
+  it('并发提交同楼栋号：advisory lock 串行化，一成一败（409 BUILDING_CODE_DUPLICATED）且仅落一条', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const body = buildingBody({ code: '测试-勿用-并发楼' });
+    const [first, second] = await Promise.all([
+      req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body, idempotencyKey: randomUUID() }),
+      req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body, idempotencyKey: randomUUID() }),
+    ]);
+    expect([first.status, second.status].sort((left, right) => left - right)).toEqual([201, 409]);
+    const failed = first.status === 409 ? first : second;
+    expect(failed.body.error?.code).toBe('BUILDING_CODE_DUPLICATED');
+    expect(await prisma.building.count({ where: { projectId: projectAId, code: '测试-勿用-并发楼' } })).toBe(1);
+  });
+
+  it('FINANCE 角色（room:write=DENY）创建楼栋 403 AUTH_FORBIDDEN 且零写入', async () => {
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const res = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token: financeToken, body: buildingBody({ code: '测试-勿用-财务楼' }), idempotencyKey: randomUUID() });
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(await prisma.building.count({ where: { projectId: projectAId, code: '测试-勿用-财务楼' } })).toBe(0);
   });
 });

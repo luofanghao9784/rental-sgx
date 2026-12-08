@@ -46,4 +46,15 @@ export const projectCreateSchema = z
   })
   .strict();
 
+// 楼层/序号上限 99：默认房号规则为两位补零（TBD-RQ002-01 前），超出无法编址。
+export const buildingCreateSchema = z
+  .object({
+    code: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(200),
+    floorCount: z.number().int().min(1).max(99),
+    roomsPerFloor: z.number().int().min(1).max(99),
+  })
+  .strict();
+
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
+export type BuildingCreateInput = z.infer<typeof buildingCreateSchema>;
