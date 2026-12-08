@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Req, UseGuard
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { assertNoRoomNumber, assertNoVacantDays, broadbandActionSchema, buildingCreateSchema, doorLockActionSchema, furnitureItemsReplaceSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
+import { assertNoRoomNumber, assertNoVacantDays, broadbandActionSchema, buildingCreateSchema, doorLockActionSchema, furnitureItemsReplaceSchema, handoverBatchCreateSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
 import { PropertyWriteService } from './property-write.service';
 
 @Controller('api/v1')
@@ -95,5 +95,16 @@ export class PropertyWriteController {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     assertNoVacantDays(body);
     return this.service.doorLockAction(roomId, 'REVOKE', doorLockActionSchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
+  // RQ-002 §4.6/§6.2/#60：累计移交建筑面积台账批次登记（room:write + 项目范围 + 幂等键 + 台账锁与 Project.version CAS）。
+  @Post('projects/:projectId/handover-batches')
+  @HttpCode(201)
+  @RequirePermission('room:write')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async createHandoverBatch(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    assertNoVacantDays(body);
+    return this.service.createHandoverBatch(projectId, handoverBatchCreateSchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 }

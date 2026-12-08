@@ -2,19 +2,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
 import { maskName } from '@sgx/domain-rules/masking';
-import { PROPERTY_RULE_ERROR_CODES, PropertyRuleError, canModifyFurnitureList, evaluateFurnitureReadiness, validateFurnitureItems, type PropertyRoomStatus } from '@sgx/domain-rules/property-rules';
+import { PROPERTY_RULE_ERROR_CODES, PropertyRuleError, accumulateHandoverArea, canModifyFurnitureList, evaluateFurnitureReadiness, validateFurnitureItems, type PropertyRoomStatus } from '@sgx/domain-rules/property-rules';
 import { BROADBAND_RULE_ERROR_CODES, resolveBroadbandTransition, type BroadbandPaymentMethod, type BroadbandStatus } from '@sgx/domain-rules/broadband-rules';
 import { DOOR_LOCK_RULE_ERROR_CODES, resolveDoorLockTransition, type DoorLockStatus } from '@sgx/domain-rules/door-lock-rules';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
 import { AuditLogWriter } from '../audit/audit-log.writer';
 import type { InternalActorContext } from '../auth/auth.constants';
-import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
+import { PgAdvisoryLockAdapter, assertExpectedVersion, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { DOOR_LOCK_GATEWAY_PORT, DoorLockGatewayError, type DoorLockGatewayPort } from './ports/door-lock-gateway.port';
 import { PropertyReadService } from './property-read.service';
-import type { BroadbandActionInput, BuildingCreateInput, DoorLockActionBody, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
+import type { BroadbandActionInput, BuildingCreateInput, DoorLockActionBody, FurnitureItemsReplaceInput, HandoverBatchCreateInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -100,6 +100,26 @@ export interface DoorLockPayload {
   version: number;
 }
 
+// RQ-002 §4.6 / §6.2 POST /projects/:projectId/handover-batches 响应：批次明细 + 最新累计面积与项目版本。
+export interface HandoverBatchPayload {
+  id: string;
+  projectId: string;
+  batchNo: string;
+  handoverDate: string;
+  areaSqm: string;
+  cumulativeAreaSqm: string;
+  attachmentFileId: string | null;
+  operatorId: string;
+  remark: string | null;
+  createdAt: string;
+}
+
+export interface HandoverBatchCreateResult {
+  batch: HandoverBatchPayload;
+  cumulativeHandoverAreaSqm: string;
+  projectVersion: number;
+}
+
 // RQ-002 §7 AC-2：空清单/数量非法/参考价值为负属参数错误 400；重名、在租锁定、缺项不可招租属冲突 409。
 const FURNITURE_CONFLICT_CODES: ReadonlySet<string> = new Set([
   PROPERTY_RULE_ERROR_CODES.FURNITURE_ITEM_DUPLICATED,
@@ -169,6 +189,30 @@ function assertIdempotentResult<T>(result: IdempotentResult<T>, expectedFingerpr
   }
   return result.value;
 }
+
+const toHandoverBatchPayload = (batch: {
+  id: string;
+  projectId: string;
+  batchNo: string;
+  handoverDate: Date;
+  areaSqm: { toString(): string };
+  cumulativeAreaSqm: { toString(): string };
+  attachmentFileId: string | null;
+  operatorId: string;
+  remark: string | null;
+  createdAt: Date;
+}): HandoverBatchPayload => ({
+  id: batch.id,
+  projectId: batch.projectId,
+  batchNo: batch.batchNo,
+  handoverDate: batch.handoverDate.toISOString().slice(0, 10),
+  areaSqm: toMoneyStr(batch.areaSqm),
+  cumulativeAreaSqm: toMoneyStr(batch.cumulativeAreaSqm),
+  attachmentFileId: batch.attachmentFileId,
+  operatorId: batch.operatorId,
+  remark: batch.remark,
+  createdAt: batch.createdAt.toISOString(),
+});
 
 @Injectable()
 export class PropertyWriteService {
@@ -669,5 +713,100 @@ export class PropertyWriteService {
         reason: kind,
       });
     });
+  }
+
+  /**
+   * POST /projects/:projectId/handover-batches（RQ-002 §4.6、§6.2、§7 AC-5）：项目级移交批次登记。
+   * 锁 ('project_handover_ledger', projectId) 内校验 Project.version CAS、以 addMoney 累计只增不减，
+   * 批次插入 + Project.cumulativeHandoverAreaSqm/version 更新 + P-03 审计同事务；面积前后值入快照、money 为 null。
+   * 附件 attachmentFileId 的 P-02 校验待 #169 合入后由后续 PR 补齐，本接口暂不接收该字段（strict 拒绝），避免无校验写入。
+   */
+  async createHandoverBatch(
+    projectId: string,
+    input: HandoverBatchCreateInput,
+    idempotencyKey: string,
+    actor: InternalActorContext | undefined,
+    requestId: string,
+  ): Promise<HandoverBatchCreateResult> {
+    if (!actor) throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未认证');
+    const expectedFingerprint = fingerprint({ kind: 'project:handover:create', projectId, ...input });
+    const result = await executeGuardedWrite<IdempotentResult<HandoverBatchCreateResult>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'project_handover_ledger', resourceId: projectId },
+      idempotencyScope: 'property:project:handover:create',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const project = await tx.client.project.findUnique({
+          where: { id: projectId },
+          select: { id: true, cumulativeHandoverAreaSqm: true, version: true },
+        });
+        if (!project) throw new DomainHttpException(404, 'PROJECT_NOT_FOUND', '项目不存在');
+        assertExpectedVersion(input.expectedVersion, project.version, '项目版本');
+        const currentCumulative = toMoneyStr(project.cumulativeHandoverAreaSqm);
+        let nextCumulative: string;
+        try {
+          nextCumulative = accumulateHandoverArea(currentCumulative, input.areaSqm);
+        } catch (error) {
+          if (error instanceof PropertyRuleError) throw new DomainHttpException(400, error.code, error.message);
+          throw error;
+        }
+        const batchAreaSqm = toMoneyStr(toDecimal(input.areaSqm));
+        const handoverDate = new Date(`${input.handoverDate}T00:00:00.000Z`);
+        const duplicated = await tx.client.projectHandoverBatch.findFirst({
+          where: { projectId, OR: [{ handoverDate }, { batchNo: input.batchNo }] },
+          select: { id: true },
+        });
+        if (duplicated) throw new DomainHttpException(409, 'HANDOVER_BATCH_DUPLICATED', '同项目同移交日期或同批次号已登记');
+        const batch = await tx.client.projectHandoverBatch
+          .create({
+            data: {
+              projectId,
+              batchNo: input.batchNo,
+              handoverDate,
+              areaSqm: batchAreaSqm,
+              cumulativeAreaSqm: nextCumulative,
+              attachmentFileId: null,
+              operatorId: actor.staffId,
+              remark: input.remark ?? null,
+            },
+          })
+          .catch((error: unknown) => mapUniqueViolation(error, 'HANDOVER_BATCH_DUPLICATED', '同项目同移交日期或同批次号已登记'));
+        const updated = await tx.client.project.updateMany({
+          where: { id: projectId, version: input.expectedVersion },
+          data: { cumulativeHandoverAreaSqm: nextCumulative, version: { increment: 1 } },
+        });
+        if (updated.count === 0) throw new DomainHttpException(409, 'VERSION_CONFLICT', '项目版本已变更，请刷新后重试');
+        const auditActor = { actorType: 'INTERNAL_STAFF' as const, actorId: actor.staffId, actorName: maskName(actor.staffId), actorRoles: actor.roles };
+        await this.auditWriter.record(tx.client, {
+          actor: auditActor,
+          actionCode: 'project:handover_area_update',
+          resourceType: 'PROJECT',
+          resourceId: projectId,
+          projectId,
+          beforeSnapshot: { cumulativeHandoverAreaSqm: currentCumulative, projectVersion: project.version },
+          afterSnapshot: {
+            cumulativeHandoverAreaSqm: nextCumulative,
+            batchNo: input.batchNo,
+            handoverDate: input.handoverDate,
+            batchAreaSqm,
+            projectVersion: project.version + 1,
+          },
+          money: null,
+          requestId,
+          idempotencyKey: idempotencyKey ?? null,
+          outcome: 'SUCCESS',
+        });
+        return {
+          fingerprint: expectedFingerprint,
+          value: {
+            batch: toHandoverBatchPayload(batch),
+            cumulativeHandoverAreaSqm: nextCumulative,
+            projectVersion: project.version + 1,
+          },
+        };
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
   }
 }
