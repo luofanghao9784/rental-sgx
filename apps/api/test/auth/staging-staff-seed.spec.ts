@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { scanConcurrencyGuardViolations } from '../../src/common/concurrency';
 import { decryptPii, verifyPassword } from '../../src/auth/auth-crypto';
 import {
   DEFAULT_STAGING_SEED_USERNAME,
@@ -74,5 +77,11 @@ describe('CloudBase 测试环境种子员工账号（Issue #294）', () => {
     expect(seedPhoneBlindIndex('132-0000-0000')).toBe(seedPhoneBlindIndex('13200000000'));
     expect(seedPhoneBlindIndex('13200000001')).not.toBe(seedPhoneBlindIndex('13200000000'));
     expect(seedNameBlindIndex(STAGING_SEED_NAME)).toBe(seedNameBlindIndex(` ${STAGING_SEED_NAME} `));
+  });
+
+  it('源码改写后通过并发静态守卫扫描（createHmac 链式 update 误报回归防护）', () => {
+    const file = path.resolve(__dirname, '../../src/staging/staff-seed.ts');
+    const source = fs.readFileSync(file, 'utf8');
+    expect(scanConcurrencyGuardViolations(source, { filePath: 'apps/api/src/staging/staff-seed.ts' })).toStrictEqual([]);
   });
 });
