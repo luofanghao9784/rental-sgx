@@ -1605,6 +1605,10 @@ model CheckoutOrder {
   // triggerRecordId 的 ON DELETE SET NULL 外键由迁移 SQL 提供：Prisma 反向关系字段会改写
   // room-lifecycle-schema.spec.ts 锁定的既有模型字段列表（append-only 不可改），故仅保留裸 UUID 列。
   inspections   CheckoutInspection[]
+  settlement    CheckoutSettlement?
+  approvalNodes CheckoutApprovalNode[]
+  approvalLogs  CheckoutApprovalLog[]
+  refundRecord  CheckoutRefundRecord?
 
   @@index([projectId, status])
   @@map("checkout_orders")
@@ -1647,4 +1651,102 @@ model CheckoutInspectionItem {
 
   @@map("checkout_inspection_items")
 }
+
+enum CheckoutApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CheckoutApprovalAction {
+  APPROVE
+  REJECT
+  RESUBMIT
+}
+
+enum CheckoutRefundMode {
+  ORIGINAL_ACCOUNT
+  EXCHANGE_TRANSFER
+}
+
+model CheckoutSettlement {
+  id                   String  @id @default(uuid()) @db.Uuid
+  projectId            String  @map("project_id") @db.Uuid
+  checkoutId           String  @unique @map("checkout_id") @db.Uuid
+  inspectionVersion    Int     @map("inspection_version")
+  depositAmount        Decimal @map("deposit_amount") @db.Decimal(14, 2)
+  unpaidRentFee        Decimal @map("unpaid_rent_fee") @db.Decimal(14, 2)
+  overdueFee           Decimal @map("overdue_fee") @db.Decimal(14, 2)
+  cleaningFee          Decimal @map("cleaning_fee") @db.Decimal(14, 2)
+  damageFee            Decimal @map("damage_fee") @db.Decimal(14, 2)
+  exchangeServiceFee   Decimal @default(0.00) @map("exchange_service_fee") @db.Decimal(14, 2)
+  deductionTotal       Decimal @map("deduction_total") @db.Decimal(14, 2)
+  electricBalance      Decimal @map("electric_balance") @db.Decimal(14, 2)
+  unearnedRentRefund   Decimal @map("unearned_rent_refund") @db.Decimal(14, 2)
+  refundableAmount     Decimal @map("refundable_amount") @db.Decimal(14, 2)
+  supplementAmount     Decimal @map("supplement_amount") @db.Decimal(14, 2)
+  version              Int     @default(0)
+
+  checkout CheckoutOrder @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@map("checkout_settlements")
+}
+
+model CheckoutApprovalNode {
+  id             String                 @id @default(uuid()) @db.Uuid
+  projectId      String                 @map("project_id") @db.Uuid
+  checkoutId     String                 @map("checkout_id") @db.Uuid
+  nodeOrder      Int                    @map("node_order")
+  roleCode       InternalRoleCode       @map("role_code")
+  status         CheckoutApprovalStatus @default(PENDING)
+  actorId        String?                @map("actor_id") @db.Uuid
+  actorNameMasked String?               @map("actor_name_masked")
+  comment        String?
+  actedAt        DateTime?              @map("acted_at") @db.Timestamptz(6)
+  version        Int                    @default(0)
+
+  checkout CheckoutOrder @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId, nodeOrder])
+  @@map("checkout_approval_nodes")
+}
+
+model CheckoutApprovalLog {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  projectId           String                 @map("project_id") @db.Uuid
+  checkoutId          String                 @map("checkout_id") @db.Uuid
+  nodeOrder           Int                    @map("node_order")
+  action              CheckoutApprovalAction @map("action")
+  actorId             String                 @map("actor_id") @db.Uuid
+  actorNameMasked     String                 @map("actor_name_masked")
+  comment             String
+  idempotencyKey      String                 @map("idempotency_key")
+  occurredAt          DateTime               @map("occurred_at") @db.Timestamptz(6)
+
+  checkout CheckoutOrder @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@unique([checkoutId, idempotencyKey])
+  @@map("checkout_approval_logs")
+}
+
+model CheckoutRefundRecord {
+  id                      String             @id @default(uuid()) @db.Uuid
+  projectId               String             @map("project_id") @db.Uuid
+  checkoutId              String             @unique @map("checkout_id") @db.Uuid
+  refundMode              CheckoutRefundMode @map("refund_mode")
+  refundAmount            Decimal            @map("refund_amount") @db.Decimal(14, 2)
+  transferDepositAmount   Decimal            @map("transfer_deposit_amount") @db.Decimal(14, 2)
+  transferRentAmount      Decimal            @map("transfer_rent_amount") @db.Decimal(14, 2)
+  actualCollectAmount     Decimal            @map("actual_collect_amount") @db.Decimal(14, 2)
+  originalAccountSnapshot String             @map("original_account_snapshot")
+  operatorId              String             @map("operator_id") @db.Uuid
+  operatorNameMasked      String             @map("operator_name_masked")
+  refundedAt              DateTime           @map("refunded_at") @db.Timestamptz(6)
+  idempotencyKey          String             @unique @map("idempotency_key")
+
+  checkout CheckoutOrder @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+
+  @@map("checkout_refund_records")
+}
+
 
