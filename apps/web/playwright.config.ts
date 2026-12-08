@@ -12,7 +12,8 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL,
-    trace: 'retain-on-failure',
+    trace: 'off',
+    screenshot: 'only-on-failure',
     launchOptions: executablePath ? { executablePath } : undefined,
   },
   ...(process.env.E2E_BASE_URL
