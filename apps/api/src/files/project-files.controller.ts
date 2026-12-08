@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../auth/auth.constants';
 import { ProjectScopeGuard, ProjectScopeSource, RbacPermissionGuard, RequireAnyPermission, RequirePermission, SharedAuthRoute } from '../auth/rbac.guards';
@@ -7,7 +7,7 @@ import { DomainHttpException } from '../common/http-envelope';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
 import { FilesDownloadService } from './files.download.service';
-import { UploadFileBodySchema, UuidSchema } from './files.schemas';
+import { DownloadModeQuerySchema, UploadFileBodySchema, UuidSchema } from './files.schemas';
 import { FilesService } from './files.service';
 
 type SharedRequest = FastifyRequest & { actor?: UnifiedActorContext };
@@ -47,8 +47,9 @@ export class ProjectFilesController {
   @HttpCode(200)
   @RequireAnyPermission('file:download', 'document:view_original')
   @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
-  async downloadUrl(@Param('projectId') projectId: string, @Param('fileId') fileId: string, @Req() request: SharedRequest) {
-    return this.filesDownloadService.createDownloadUrl({ fileId: UuidSchema.parse(fileId), projectId, actor: requireActor(request), requestId: resolveRequestId(request) });
+  async downloadUrl(@Param('projectId') projectId: string, @Param('fileId') fileId: string, @Query() query: unknown, @Req() request: SharedRequest) {
+    const { mode } = DownloadModeQuerySchema.parse(query ?? {});
+    return this.filesDownloadService.createDownloadUrl({ fileId: UuidSchema.parse(fileId), projectId, actor: requireActor(request), requestId: resolveRequestId(request) }, mode);
   }
 }
 

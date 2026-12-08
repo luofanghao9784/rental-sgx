@@ -82,7 +82,7 @@ beforeAll(async () => {
   await migrator.$executeRawUnsafe(`GRANT USAGE ON SCHEMA "${SCHEMA_NAME}" TO PUBLIC`);
   await migrator.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${SCHEMA_NAME}" TO PUBLIC`);
   process.env.DATABASE_URL = TEST_DB_URL;
-  app = await NestFactory.create<NestFastifyApplication>(TestFilesAppModule, new FastifyAdapter({ logger: false }), { logger: false });
+  app = await NestFactory.create<NestFastifyApplication>(TestFilesAppModule, new FastifyAdapter({ logger: false, maxParamLength: 2048 }), { logger: false });
   await app.init();
   prisma = app.get(PrismaService);
 });
@@ -381,6 +381,96 @@ describe('文件详情与下载链接鉴权链（真 PG 集成，P-02 AC-03/AC-0
       expect(res.status).toBe(500);
       expect(res.body.error?.code).toBe('AUDIT_WRITE_FAILED');
       expect(res.body.data).toBeUndefined();
+    } finally {
+      await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
+    }
+  });
+});
+
+describe('受控流下载令牌与 /stream 端点（真 PG 集成，P-02 AC-03/AC-06）', () => {
+  const streamIdem = () => ({ 'Idempotency-Key': `idem-stream-${randomUUID()}` });
+  const streamModePath = (fileId: string) => `/api/v1/projects/${projectAId}/files/${fileId}/download-url?mode=CONTROLLED_STREAM`;
+  async function uploadStreamFile(): Promise<string> {
+    const res = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers: streamIdem(), body: uploadBody() });
+    expect(res.status).toBe(201);
+    const fileId = (res.body.data as { fileId: string }).fileId;
+    const scan = await req('POST', `/api/v1/files/${fileId}/scan-result`, { token: leasingToken, headers: streamIdem(), body: { status: 'CLEAN', engine: '测试-勿用-扫描引擎' } });
+    expect(scan.status).toBe(200);
+    return fileId;
+  }
+  async function rawGet(url: string) {
+    const res = await app.getHttpAdapter().getInstance().inject({ method: 'GET', url });
+    return { status: res.statusCode, headers: res.headers, body: Buffer.from(res.rawPayload ?? res.payload ?? '') };
+  }
+  const streamAuditsOf = (fileId: string) => prisma.auditLog.findMany({ where: { resourceId: fileId, actionCode: 'file:download' } });
+
+  it('stream 模式签发 CONTROLLED_STREAM 令牌，/stream 无需登录交付对象流并写读审计', async () => {
+    const fileId = await uploadStreamFile();
+    const issued = await req('GET', streamModePath(fileId), { token: leasingToken });
+    expect(issued.status).toBe(200);
+    const issuedData = issued.body.data as { downloadUrl: string; expiresAt: string; accessMode: string };
+    expect(issuedData.accessMode).toBe('CONTROLLED_STREAM');
+    expect(issuedData.downloadUrl.startsWith('/api/v1/files/stream/')).toBe(true);
+    expect(issuedData.expiresAt).toBe(new Date(clock.now().getTime() + 300_000).toISOString());
+    expect(await streamAuditsOf(fileId)).toHaveLength(0);
+
+    const delivered = await rawGet(issuedData.downloadUrl);
+    expect(delivered.status).toBe(200);
+    expect(delivered.headers['cache-control']).toBe('no-store');
+    expect(String(delivered.headers['content-disposition'])).toContain('attachment;');
+    expect(delivered.body.equals(VALID_CONTENT)).toBe(true);
+    expect(await streamAuditsOf(fileId)).toHaveLength(1);
+  });
+
+  it('篡改或格式非法的令牌一律 403 AUTH_FORBIDDEN（禁 404，零审计）', async () => {
+    const fileId = await uploadStreamFile();
+    const issued = await req('GET', streamModePath(fileId), { token: leasingToken });
+    const token = (issued.body.data as { downloadUrl: string }).downloadUrl.split('/').pop() ?? '';
+    const tampered = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
+    for (const badToken of [tampered, 'not-a-token']) {
+      const res = await rawGet(`/api/v1/files/stream/${badToken}`);
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body.toString()).error?.code).toBe('AUTH_FORBIDDEN');
+    }
+    expect(await streamAuditsOf(fileId)).toHaveLength(0);
+  });
+
+  it('令牌过期后 /stream 返回 403 FILE_URL_EXPIRED 且不写读审计', async () => {
+    const fileId = await uploadStreamFile();
+    const issued = await req('GET', streamModePath(fileId), { token: leasingToken });
+    const streamPath = (issued.body.data as { downloadUrl: string }).downloadUrl;
+    clock.advanceMs(300_000);
+    const expired = await rawGet(streamPath);
+    expect(expired.status).toBe(403);
+    expect(JSON.parse(expired.body.toString()).error?.code).toBe('FILE_URL_EXPIRED');
+    expect(await streamAuditsOf(fileId)).toHaveLength(0);
+  });
+
+  it('签发后文件转非 ACTIVE 或非 CLEAN 时 /stream 实时拒绝且禁 404', async () => {
+    const pendingFileId = await uploadStreamFile();
+    const pendingUrl = (await req('GET', streamModePath(pendingFileId), { token: leasingToken })).body.data as { downloadUrl: string };
+    await prisma.fileAsset.update({ where: { id: pendingFileId }, data: { scanStatus: 'PENDING_SCAN' } });
+    const pending = await rawGet(pendingUrl.downloadUrl);
+    expect(pending.status).toBe(403);
+    expect(JSON.parse(pending.body.toString()).error?.code).toBe('FILE_SCAN_PENDING');
+
+    const deletedFileId = await uploadStreamFile();
+    const deletedUrl = (await req('GET', streamModePath(deletedFileId), { token: leasingToken })).body.data as { downloadUrl: string };
+    await prisma.fileAsset.update({ where: { id: deletedFileId }, data: { lifecycleStatus: 'SOFT_DELETED' } });
+    const deleted = await rawGet(deletedUrl.downloadUrl);
+    expect(deleted.status).toBe(403);
+    expect(JSON.parse(deleted.body.toString()).error?.code).toBe('AUTH_FORBIDDEN');
+    expect(await streamAuditsOf(deletedFileId)).toHaveLength(0);
+  });
+
+  it('读审计写入失败时 /stream 阻断返回 500 AUDIT_WRITE_FAILED', async () => {
+    const fileId = await uploadStreamFile();
+    const url = (await req('GET', streamModePath(fileId), { token: leasingToken })).body.data as { downloadUrl: string };
+    await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs" RENAME TO "audit_logs_off"`);
+    try {
+      const res = await rawGet(url.downloadUrl);
+      expect(res.status).toBe(500);
+      expect(JSON.parse(res.body.toString()).error?.code).toBe('AUDIT_WRITE_FAILED');
     } finally {
       await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
     }
