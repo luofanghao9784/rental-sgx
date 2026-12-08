@@ -1097,7 +1097,8 @@ describe('RQ-002 累计移交建筑面积台账（§4.6、§6.2、§7 AC-5）', 
 
   it('负面积 400 HANDOVER_AREA_NEGATIVE；同移交日期/同批次号重复 409 HANDOVER_BATCH_DUPLICATED；均零写入', async () => {
     const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
-    const created = await postHandover(token, handoverBody());
+    const createdBody = handoverBody();
+    const created = await postHandover(token, createdBody);
     expect(created.status).toBe(201);
     const negative = await postHandover(token, handoverBody({ areaSqm: '-1.00', expectedVersion: 1, batchNo: '测试-勿用-负面积-01', handoverDate: '2027-02-01' }));
     expect(negative.status).toBe(400);
@@ -1105,7 +1106,7 @@ describe('RQ-002 累计移交建筑面积台账（§4.6、§6.2、§7 AC-5）', 
     const sameDate = await postHandover(token, handoverBody({ expectedVersion: 1 }));
     expect(sameDate.status).toBe(409);
     expect(sameDate.body.error?.code).toBe('HANDOVER_BATCH_DUPLICATED');
-    const sameBatchNo = await postHandover(token, handoverBody({ handoverDate: '2027-03-01', expectedVersion: 1 }));
+    const sameBatchNo = await postHandover(token, { ...handoverBody({ handoverDate: '2027-03-01', expectedVersion: 1 }), batchNo: createdBody.batchNo });
     expect(sameBatchNo.status).toBe(409);
     expect(sameBatchNo.body.error?.code).toBe('HANDOVER_BATCH_DUPLICATED');
     expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
