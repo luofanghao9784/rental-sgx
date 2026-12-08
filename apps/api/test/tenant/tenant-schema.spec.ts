@@ -188,11 +188,11 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     expect(material.fileId).toMatchObject({ type: 'String', isRequired: true, isUnique: true });
     expect(material.fileBizType).toMatchObject({ type: 'FileBizType', isRequired: true });
     expect(material.sealVerified).toMatchObject({ type: 'Boolean', isRequired: true, default: false });
-    expect(material.tenant.relationFromFields).toEqual(['tenantId']);
+    expect(material.tenant.relationFromFields).toEqual(['tenantRefId']);
     expect(material.tenant.relationOnDelete).toBe('Cascade');
     expect(material.project.relationFromFields).toEqual(['projectId']);
-    expect(material.file.relationFromFields).toEqual(['fileId']);
-    expect(material.file.relationOnDelete).toBe('Restrict');
+    expect(material.file).toBeUndefined();
+    expect(material.tenantRefId).toMatchObject({ type: 'String', isRequired: true });
     expect(byName.TenantMaterial.fields.filter((f) => f.isUnique).map((f) => f.name)).toEqual(['fileId']);
 
     const review = fields('TenantReviewRecord');
@@ -204,7 +204,7 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     expect(review.reviewerNameMasked).toMatchObject({ type: 'String', isRequired: true });
     expect(review.externalRefNo.isRequired).toBe(false);
     expect(review.reviewedAt).toMatchObject({ type: 'DateTime', isRequired: true });
-    expect(review.tenant.relationFromFields).toEqual(['tenantId']);
+    expect(review.tenant.relationFromFields).toEqual(['tenantRefId']);
     expect(review.tenant.relationOnDelete).toBe('Cascade');
     expect(review.project.relationFromFields).toEqual(['projectId']);
     expect(byName.TenantReviewRecord.fields.some((f) => f.name === 'updatedAt')).toBe(false);
@@ -214,13 +214,13 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     expect(registry.idCardBlindIndex).toMatchObject({ type: 'String', isRequired: true, isUnique: true });
     expect(registry.holderType).toMatchObject({ type: 'IdentityCardHolderType', isRequired: true });
     expect(registry.holderId).toMatchObject({ type: 'String', isRequired: true });
-    expect(registry.tenantId).toMatchObject({ type: 'String', isRequired: true });
+    expect(registry.tenantRefId).toMatchObject({ type: 'String', isRequired: true });
     expect(registry.holder).toBeUndefined();
     expect(byName.IdentityCardRegistry.fields.filter((f) => f.isUnique).map((f) => f.name)).toEqual(['idCardBlindIndex']);
 
     expect(fields('Tenant').tenantMaterials.type).toBe('TenantMaterial');
     expect(fields('Tenant').reviewRecords.type).toBe('TenantReviewRecord');
-    expect(fields('FileAsset').tenantMaterials.type).toBe('TenantMaterial');
+    expect(fields('FileAsset').tenantMaterials).toBeUndefined();
   });
 
   it('schema.prisma 材料/审核/盲索引表应只存 fileId 与 cipher/盲索引，禁明文 PII 与组织维度列', () => {
@@ -238,17 +238,18 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
     expect(/materialType\s+TenantMaterialType\s+@map\("material_type"\)/.test(blocks.material)).toBe(true);
     expect(/fileBizType\s+FileBizType\s+@map\("file_biz_type"\)/.test(blocks.material)).toBe(true);
     expect(/sealVerified\s+Boolean\s+@default\(false\)/.test(blocks.material)).toBe(true);
-    expect(/@@index\(\[tenantId,\s*materialType\]\)/.test(blocks.material)).toBe(true);
+    expect(/@@index\(\[tenantRefId,\s*materialType\]\)/.test(blocks.material)).toBe(true);
+    expect(/^\s*file\s+FileAsset/m.test(blocks.material)).toBe(false);
     expect(/reviewedAt\s+DateTime\s+@map\("reviewed_at"\)\s+@db\.Timestamptz/.test(blocks.review)).toBe(true);
     expect(/reviewerRole\s+InternalRoleCode\s+@map\("reviewer_role"\)/.test(blocks.review)).toBe(true);
     expect(/reviewerNameMasked\s+String\s+@map\("reviewer_name_masked"\)/.test(blocks.review)).toBe(true);
-    expect(/@@index\(\[tenantId,\s*reviewedAt\]\)/.test(blocks.review)).toBe(true);
+    expect(/@@index\(\[tenantRefId,\s*reviewedAt\]\)/.test(blocks.review)).toBe(true);
     expect(/idCardBlindIndex\s+String\s+@unique\s+@map\("id_card_blind_index"\)/.test(blocks.registry)).toBe(true);
     expect(/holderType\s+IdentityCardHolderType\s+@map\("holder_type"\)/.test(blocks.registry)).toBe(true);
-    expect(/@@index\(\[tenantId\]\)/.test(blocks.registry)).toBe(true);
+    expect(/@@index\(\[tenantRefId\]\)/.test(blocks.registry)).toBe(true);
   });
 
-  it('增量 migration.sql 应新增材料/审核/盲索引三表、枚举、唯一索引与文件外键，不重建存量表', () => {
+  it('增量 migration.sql 应新增材料/审核/盲索引三表、枚举、唯一索引与项目/租客外键，不重建存量表', () => {
     const sqlCode = stripComments(readChecked(MIGRATION_SQL_PART2_PATH), '--');
     expect(/\bDROP\s+(?:TABLE|TYPE)\b/i.test(sqlCode)).toBe(false);
     for (const existing of ['projects', 'buildings', 'rooms', 'file_assets', 'tenants', 'tenant_households', 'tenant_cohabitants']) {
@@ -263,19 +264,20 @@ describe('RQ-005 家庭/租客/同住人基础表 Prisma Schema 与增量迁移�
       'CREATE TABLE "tenant_review_records"',
       'CREATE TABLE "identity_card_registries"',
       'CREATE UNIQUE INDEX "tenant_materials_file_id_key" ON "tenant_materials"("file_id");',
-      'CREATE INDEX "tenant_materials_tenant_id_material_type_idx" ON "tenant_materials"("tenant_id", "material_type");',
-      'CREATE INDEX "tenant_review_records_tenant_id_reviewed_at_idx" ON "tenant_review_records"("tenant_id", "reviewed_at");',
+      'CREATE INDEX "tenant_materials_tenant_ref_id_material_type_idx" ON "tenant_materials"("tenant_ref_id", "material_type");',
+      'CREATE INDEX "tenant_review_records_tenant_ref_id_reviewed_at_idx" ON "tenant_review_records"("tenant_ref_id", "reviewed_at");',
       'CREATE UNIQUE INDEX "identity_card_registries_id_card_blind_index_key" ON "identity_card_registries"("id_card_blind_index");',
-      'CREATE INDEX "identity_card_registries_tenant_id_idx" ON "identity_card_registries"("tenant_id");',
+      'CREATE INDEX "identity_card_registries_tenant_ref_id_idx" ON "identity_card_registries"("tenant_ref_id");',
       'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
-      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
-      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_file_id_fkey" FOREIGN KEY ("file_id") REFERENCES "file_assets"("id") ON DELETE RESTRICT ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_materials" ADD CONSTRAINT "tenant_materials_tenant_ref_id_fkey" FOREIGN KEY ("tenant_ref_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       'ALTER TABLE "tenant_review_records" ADD CONSTRAINT "tenant_review_records_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
-      'ALTER TABLE "tenant_review_records" ADD CONSTRAINT "tenant_review_records_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "tenant_review_records" ADD CONSTRAINT "tenant_review_records_tenant_ref_id_fkey" FOREIGN KEY ("tenant_ref_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       'ALTER TABLE "identity_card_registries" ADD CONSTRAINT "identity_card_registries_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
       '"seal_verified" BOOLEAN NOT NULL DEFAULT false',
       '"reviewed_at" TIMESTAMPTZ NOT NULL',
     ]) expect(sqlCode.includes(required)).toBe(true);
+    expect(sqlCode.includes('tenant_materials_file_id_fkey')).toBe(false);
+    expect(sqlCode.includes('REFERENCES "file_assets"')).toBe(false);
     for (const plaintext of ['"id_card"', '"phone"', '"name"']) {
       expect(new RegExp(plaintext + '\\s+(?:TEXT|VARCHAR)', 'i').test(sqlCode)).toBe(false);
     }

@@ -193,7 +193,6 @@ model FileAsset {
   updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz
 
   originalAccessGrants FileOriginalAccessGrant[]
-  tenantMaterials      TenantMaterial[]
 
   @@unique([projectId, uploadedByActorType, uploadedByActorId, idempotencyKey])
   @@index([projectId, bizType, lifecycleStatus])
@@ -902,7 +901,7 @@ enum IdentityCardHolderType {
 model TenantMaterial {
   id           String           @id @default(uuid()) @db.Uuid
   projectId    String           @map("project_id") @db.Uuid
-  tenantId     String           @map("tenant_id") @db.Uuid
+  tenantRefId  String           @map("tenant_ref_id") @db.Uuid
   materialType TenantMaterialType @map("material_type")
   fileId       String           @unique @map("file_id") @db.Uuid
   fileBizType  FileBizType      @map("file_biz_type")
@@ -911,17 +910,15 @@ model TenantMaterial {
   updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   project Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  file    FileAsset @relation(fields: [fileId], references: [id], onDelete: Restrict)
-
-  @@index([tenantId, materialType])
+  tenant  Tenant    @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+  @@index([tenantRefId, materialType])
   @@map("tenant_materials")
 }
 
 model TenantReviewRecord {
   id                 String            @id @default(uuid()) @db.Uuid
   projectId          String            @map("project_id") @db.Uuid
-  tenantId           String            @map("tenant_id") @db.Uuid
+  tenantRefId        String            @map("tenant_ref_id") @db.Uuid
   reviewStage        TenantReviewStage @map("review_stage")
   conclusion         ReviewConclusion  @map("conclusion")
   opinion            String
@@ -932,9 +929,9 @@ model TenantReviewRecord {
   reviewedAt         DateTime          @map("reviewed_at") @db.Timestamptz
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
 
-  @@index([tenantId, reviewedAt])
+  @@index([tenantRefId, reviewedAt])
   @@map("tenant_review_records")
 }
 
@@ -944,11 +941,11 @@ model IdentityCardRegistry {
   projectId        String                @map("project_id") @db.Uuid
   holderType       IdentityCardHolderType @map("holder_type")
   holderId         String                @map("holder_id") @db.Uuid
-  tenantId         String                @map("tenant_id") @db.Uuid
+  tenantRefId      String                @map("tenant_ref_id") @db.Uuid
   createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@index([tenantId])
+  @@index([tenantRefId])
   @@map("identity_card_registries")
 }
