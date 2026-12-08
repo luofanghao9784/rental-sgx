@@ -290,3 +290,211 @@ model AuditIntegrityCheck {
   @@index([chainScopeKey, checkedAt(sort: Desc)])
   @@map("audit_integrity_checks")
 }
+
+enum RoomLayoutType {
+  TWO_BEDROOM
+  THREE_BEDROOM
+}
+
+enum RoomStatus {
+  UNCLEARED
+  AVAILABLE
+  OCCUPIED
+  CHECKING_OUT
+}
+
+enum BroadbandPaymentMethod {
+  UNIFIED
+  TENANT_SELF
+}
+
+enum BroadbandStatus {
+  NOT_OPENED
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+}
+
+enum DoorLockStatus {
+  NOT_PROVISIONED
+  ACTIVE
+  REVOKED
+}
+
+enum FurnitureCategory {
+  FURNITURE
+  APPLIANCE
+}
+
+enum FurnitureItemStatus {
+  PENDING
+  CONFIGURED
+}
+
+enum BroadbandAction {
+  OPEN
+  SUSPEND
+  CANCEL
+}
+
+enum DoorLockAction {
+  GRANT
+  REVOKE
+}
+
+enum DoorLockGatewayResult {
+  SUCCESS
+  TIMEOUT
+  FAILED
+}
+
+model Project {
+  id                         String   @id @default(uuid()) @db.Uuid
+  code                       String   @unique
+  name                       String
+  contractedAreaSqm          Decimal  @map("contracted_area_sqm") @db.Decimal(14, 2)
+  cumulativeHandoverAreaSqm  Decimal  @default(0.00) @map("cumulative_handover_area_sqm") @db.Decimal(14, 2)
+  handoverDate               DateTime @map("handover_date") @db.Date
+  firstBatchPriceLow         Decimal? @map("first_batch_price_low") @db.Decimal(14, 2)
+  firstBatchPriceHigh        Decimal? @map("first_batch_price_high") @db.Decimal(14, 2)
+  firstBatchReleaseCount     Int?     @map("first_batch_release_count")
+  occupancyTarget            Decimal? @map("occupancy_target") @db.Decimal(14, 4)
+  electricityUnitPrice       Decimal? @map("electricity_unit_price") @db.Decimal(14, 2)
+  version                    Int      @default(0)
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  buildings       Building[]
+  rooms           Room[]
+  handoverBatches ProjectHandoverBatch[]
+
+  @@map("projects")
+}
+
+model Building {
+  id            String   @id @default(uuid()) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  code          String
+  name          String
+  floorCount    Int      @map("floor_count")
+  roomsPerFloor Int      @map("rooms_per_floor")
+  version       Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rooms   Room[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+  @@map("buildings")
+}
+
+model Room {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  projectId              String                  @map("project_id") @db.Uuid
+  buildingId             String                  @map("building_id") @db.Uuid
+  roomNumber             String                  @map("room_number")
+  floor                  Int
+  unitNo                 Int                     @map("unit_no")
+  layoutType             RoomLayoutType          @map("layout_type")
+  areaSqm                Decimal                 @map("area_sqm") @db.Decimal(14, 2)
+  areaPending            Boolean                 @default(true) @map("area_pending")
+  isFurnishedDecoration  Boolean                 @default(true) @map("is_furnished_decoration")
+  status                 RoomStatus              @default(UNCLEARED)
+  readiness              Boolean                 @default(false)
+  furnitureVersion       Int                     @default(0) @map("furniture_version")
+  broadbandPaymentMethod BroadbandPaymentMethod? @map("broadband_payment_method")
+  broadbandStatus        BroadbandStatus         @default(NOT_OPENED) @map("broadband_status")
+  doorLockStatus         DoorLockStatus          @default(NOT_PROVISIONED) @map("door_lock_status")
+  version                Int                     @default(0)
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime                @updatedAt @map("updated_at") @db.Timestamptz
+
+  project         Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  building        Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  furnitureItems  RoomFurnitureItem[]
+  broadbandEvents RoomBroadbandEvent[]
+  doorLockEvents  RoomDoorLockEvent[]
+
+  @@unique([projectId, roomNumber])
+  @@unique([buildingId, floor, unitNo])
+  @@index([projectId, buildingId])
+  @@map("rooms")
+}
+
+model RoomFurnitureItem {
+  id             String              @id @default(uuid()) @db.Uuid
+  projectId      String              @map("project_id") @db.Uuid
+  roomId         String              @map("room_id") @db.Uuid
+  name           String
+  category       FurnitureCategory
+  quantity       Int
+  brandModel     String?             @map("brand_model")
+  status         FurnitureItemStatus @default(PENDING)
+  referenceValue Decimal?            @map("reference_value") @db.Decimal(14, 2)
+  isDraftSample  Boolean             @default(true) @map("is_draft_sample")
+  note           String?
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, name])
+  @@index([projectId, roomId])
+  @@map("room_furniture_items")
+}
+
+model RoomBroadbandEvent {
+  id            String                 @id @default(uuid()) @db.Uuid
+  projectId     String                 @map("project_id") @db.Uuid
+  roomId        String                 @map("room_id") @db.Uuid
+  action        BroadbandAction
+  paymentMethod BroadbandPaymentMethod @map("payment_method")
+  accountNo     String?                @map("account_no")
+  operatorId    String                 @map("operator_id") @db.Uuid
+  operatedAt    DateTime               @default(now()) @map("operated_at") @db.Timestamptz
+  remark        String?
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, roomId, operatedAt])
+  @@map("room_broadband_events")
+}
+
+model RoomDoorLockEvent {
+  id               String                @id @default(uuid()) @db.Uuid
+  projectId        String                @map("project_id") @db.Uuid
+  roomId           String                @map("room_id") @db.Uuid
+  contractId       String?               @map("contract_id") @db.Uuid
+  action           DoorLockAction
+  gatewayResult    DoorLockGatewayResult @map("gateway_result")
+  gatewayRefId     String?               @map("gateway_ref_id")
+  credentialDigest String?               @map("credential_digest")
+  operatorId       String                @map("operator_id") @db.Uuid
+  operatedAt       DateTime              @default(now()) @map("operated_at") @db.Timestamptz
+  remark           String?
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, roomId, operatedAt])
+  @@map("room_door_lock_events")
+}
+
+model ProjectHandoverBatch {
+  id                String   @id @default(uuid()) @db.Uuid
+  projectId         String   @map("project_id") @db.Uuid
+  batchNo           String   @map("batch_no")
+  handoverDate      DateTime @map("handover_date") @db.Date
+  areaSqm           Decimal  @map("area_sqm") @db.Decimal(14, 2)
+  cumulativeAreaSqm Decimal  @map("cumulative_area_sqm") @db.Decimal(14, 2)
+  attachmentFileId  String?  @unique @map("attachment_file_id") @db.Uuid
+  operatorId        String   @map("operator_id") @db.Uuid
+  remark            String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, handoverDate])
+  @@unique([projectId, batchNo])
+  @@map("project_handover_batches")
+}
