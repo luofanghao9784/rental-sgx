@@ -392,6 +392,7 @@ model Project {
   moveInHandovers        MoveInHandover[]
   roomExchangeChains     RoomExchangeChain[]
   checkoutTriggerRecords CheckoutTriggerRecord[]
+  contractParamConfigs    ContractParameterConfig[]
 
   @@map("projects")
 }
@@ -601,7 +602,8 @@ model EntrustParty {
   version            Int                       @default(0)
   createdAt          DateTime                  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
-  accounts           ExternalSubjectAccount[]
+  accounts              ExternalSubjectAccount[]
+  contractParamConfigs  ContractParameterConfig[]
   @@map("entrust_parties")
 }
 model ExternalSubjectAccount {
@@ -1129,3 +1131,47 @@ model CheckoutTriggerRecord {
   @@index([projectId, roomId])
   @@map("checkout_trigger_records")
 }
+
+enum ContractPaymentMethod {
+  QUARTERLY
+}
+
+model ContractParameterConfig {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  projectId               String                 @unique @map("project_id") @db.Uuid
+  lessorName              String                 @map("lessor_name")
+  entrustPartyId          String?                @map("entrust_party_id") @db.Uuid
+  leaseTermMonths         Int                    @map("lease_term_months")
+  paymentMethod           ContractPaymentMethod  @map("payment_method")
+  payAheadDays            Int                    @map("pay_ahead_days")
+  depositAmount           Decimal                @map("deposit_amount") @db.Decimal(14, 2)
+  overdueDailyRate        Decimal                @map("overdue_daily_rate") @db.Decimal(14, 4)
+  terminationOverdueDays  Int                    @map("termination_overdue_days")
+  depositRefundDays       Int                    @map("deposit_refund_days")
+  roundPartialMonthUp     Boolean                @map("round_partial_month_up")
+  earnestAmount           Decimal                @map("earnest_amount") @db.Decimal(14, 2)
+  version                 Int                    @default(0)
+  createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  project      Project                     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  entrustParty EntrustParty?               @relation(fields: [entrustPartyId], references: [id], onDelete: SetNull)
+  revisions    ContractParameterRevision[]
+  @@map("contract_parameter_configs")
+}
+
+model ContractParameterRevision {
+  id          String     @id @default(uuid()) @db.Uuid
+  configId    String     @map("config_id") @db.Uuid
+  version     Int        
+  snapshot    Json       
+  reason      String?    
+  actorType   ActorType  @default(INTERNAL_STAFF) @map("actor_type")
+  actorId     String     @map("actor_id") @db.Uuid
+  occurredAt  DateTime   @map("occurred_at") @db.Timestamptz(6)
+
+  config ContractParameterConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+  @@unique([configId, version])
+  @@map("contract_parameter_revisions")
+}
+
