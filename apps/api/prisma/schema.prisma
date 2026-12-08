@@ -1249,8 +1249,77 @@ model Contract {
   entrustParty   EntrustParty @relation(fields: [entrustPartyId], references: [id], onDelete: Cascade)
   parentContract Contract?    @relation("ContractLineage", fields: [parentContractId], references: [id], onDelete: SetNull)
   childContracts Contract[]   @relation("ContractLineage")
+  housingFilingLogs ContractHousingFilingLog[]
+  policeFilingLogs  ContractPoliceFilingLog[]
+  lifecycleLogs     ContractLifecycleLog[]
 
   @@index([projectId, status, housingFilingStatus])
   @@index([roomId, status])
   @@map("contracts")
+}
+
+enum ContractLifecycleAction {
+  CREATE
+  AMEND
+  RENEW
+  TERMINATE
+  RESCIND
+}
+
+model ContractHousingFilingLog {
+  id               String              @id @default(uuid()) @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  contractId       String              @map("contract_id") @db.Uuid
+  fromStatus       HousingFilingStatus @map("from_status")
+  toStatus         HousingFilingStatus @map("to_status")
+  filingNoSnapshot String?             @map("filing_no_snapshot")
+  reason           String?
+  actorType        ActorType           @default(INTERNAL_STAFF) @map("actor_type")
+  actorId          String              @map("actor_id") @db.Uuid
+  actorNameMasked  String              @map("actor_name_masked")
+  occurredAt       DateTime            @map("occurred_at") @db.Timestamptz(6)
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, occurredAt(sort: Asc)])
+  @@map("contract_housing_filing_logs")
+}
+
+model ContractPoliceFilingLog {
+  id              String               @id @default(uuid()) @db.Uuid
+  projectId       String               @map("project_id") @db.Uuid
+  contractId      String               @map("contract_id") @db.Uuid
+  fromStatus      PoliceFilingStatus?  @map("from_status")
+  toStatus        PoliceFilingStatus   @map("to_status")
+  reason          String?
+  actorType       ActorType            @default(INTERNAL_STAFF) @map("actor_type")
+  actorId         String               @map("actor_id") @db.Uuid
+  actorNameMasked String               @map("actor_name_masked")
+  occurredAt      DateTime             @map("occurred_at") @db.Timestamptz(6)
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, occurredAt(sort: Asc)])
+  @@map("contract_police_filing_logs")
+}
+
+model ContractLifecycleLog {
+  id               String                  @id @default(uuid()) @db.Uuid
+  projectId        String                  @map("project_id") @db.Uuid
+  contractId       String                  @map("contract_id") @db.Uuid
+  action           ContractLifecycleAction
+  fromStatus       ContractStatus?         @map("from_status")
+  toStatus         ContractStatus          @map("to_status")
+  targetContractId String?                 @map("target_contract_id") @db.Uuid
+  reason           String
+  idempotencyKey   String                  @map("idempotency_key")
+  actorType        ActorType               @default(INTERNAL_STAFF) @map("actor_type")
+  actorId          String                  @map("actor_id") @db.Uuid
+  actorNameMasked  String                  @map("actor_name_masked")
+  occurredAt       DateTime                @map("occurred_at") @db.Timestamptz(6)
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, idempotencyKey])
+  @@map("contract_lifecycle_logs")
 }
