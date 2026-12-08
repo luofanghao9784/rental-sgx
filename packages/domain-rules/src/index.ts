@@ -17,3 +17,4 @@ export * from './checkout-settlement';
 export * from './smart-meter';
 export * from './vacant-days';
 export * from './room-numbering';
+export * from './project-occupancy';

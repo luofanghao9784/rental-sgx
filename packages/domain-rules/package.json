@@ -80,6 +80,10 @@
     "./room-numbering": {
       "types": "./src/room-numbering.ts",
       "default": "./src/room-numbering.ts"
+    },
+    "./project-occupancy": {
+      "types": "./src/project-occupancy.ts",
+      "default": "./src/project-occupancy.ts"
     }
   },
   "scripts": {
