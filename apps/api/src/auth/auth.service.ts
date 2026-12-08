@@ -2,23 +2,34 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { DataScopeMode, InternalRoleCode, Prisma, StaffAccountStatus } from '@prisma/client';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
-import { maskName } from '@sgx/domain-rules/masking';
+import { PII_CRYPTO_PORT, encryptPiiWithBlindIndex, type PiiCryptoPort } from '@sgx/domain-rules/masking-guard';
+import { maskName, maskPhone } from '@sgx/domain-rules/masking';
+import { AuditLogWriter, type AuditActorSnapshot } from '../audit/audit-log.writer';
 import { InMemoryIdempotencyStore, PG_ADVISORY_XACT_LOCK_SQL, type HeaderContainer, extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
-import { decryptPii, sha256Hex, signAuthJwt, verifyAuthJwt, verifyPassword } from './auth-crypto';
+import { decryptPii, hashPassword, sha256Hex, signAuthJwt, verifyAuthJwt, verifyPassword } from './auth-crypto';
 import { ACCESS_TOKEN_AUDIENCE, type AuthProfilePayload, DEFAULT_ACCESS_TTL_SECONDS, DEFAULT_REFRESH_TTL_SECONDS, type InternalActorContext, type ProjectDataScope, REFRESH_TOKEN_AUDIENCE } from './auth.constants';
 import { permissionsForRoles } from './permission-matrix';
+import { assertStaffPassword } from './staff-password-policy';
 
 const ttl = (name: string, fallback: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback; };
 
 /** 员工角色/项目范围分配后的脱敏摘要（P-01 §6.2）。 */
 export interface StaffAccessSummary { staffId: string; displayName: string; accountStatus: StaffAccountStatus; roles: InternalRoleCode[]; projectScope: ProjectDataScope; version: number; }
 
+/** 建档/列表/状态变更返回的脱敏员工摘要（P-01 §6.2；绝不包含密码哈希、密文或盲索引）。 */
+export interface StaffSummary { staffId: string; username: string; displayName: string; phone: string; accountStatus: StaffAccountStatus; roles: InternalRoleCode[]; projectScope: ProjectDataScope; version: number; }
+
 @Injectable()
 export class AuthService {
   private readonly idempotencyStore = new InMemoryIdempotencyStore();
-  constructor(private readonly prisma: PrismaService, @Inject(CLOCK_PORT) private readonly clock: ClockPort) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(CLOCK_PORT) private readonly clock: ClockPort,
+    private readonly auditWriter: AuditLogWriter,
+    @Inject(PII_CRYPTO_PORT) private readonly piiCrypto: PiiCryptoPort,
+  ) {}
 
   private withAdvisoryLock<T>(namespace: string, resourceId: string, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(async (tx) => { await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, namespace, resourceId); return work(tx); });
@@ -147,6 +158,111 @@ export class AuthService {
       if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
       const revoked = revoking ? await tx.staffSession.updateMany({ where: { staffId, status: 'ACTIVE' }, data: { status: 'REVOKED', revokeReason: input.status === 'DISABLED' ? 'STAFF_DISABLED' : 'STAFF_RESIGNED', revokedAt: now } }) : { count: 0 };
       const result = { staffId, status: input.status, revokedSessionCount: revoked.count, version: nextVersion };
+      await this.idempotencyStore.save({ scope, key: idempotencyKey, result, createdAtMs: 0 });
+      return result;
+    });
+  }
+
+  private async auditActorSnapshot(tx: Prisma.TransactionClient, actor: InternalActorContext): Promise<AuditActorSnapshot> {
+    const operator = await tx.staffAccount.findUnique({ where: { id: actor.staffId }, select: { nameCipher: true } });
+    return { actorType: 'INTERNAL_STAFF', actorId: actor.staffId, actorName: operator ? decryptPii(operator.nameCipher) : '', actorRoles: actor.roles };
+  }
+
+  private staffSummary(staff: { id: string; username: string; nameCipher: string; phoneCipher: string; status: StaffAccountStatus; dataScopeMode: DataScopeMode }, roles: InternalRoleCode[], projectScope: ProjectDataScope, version: number): StaffSummary {
+    return { staffId: staff.id, username: staff.username, displayName: maskName(decryptPii(staff.nameCipher)), phone: maskPhone(decryptPii(staff.phoneCipher)), accountStatus: staff.status, roles, projectScope, version };
+  }
+
+  /**
+   * 管理员建档（P-01 §6.2 / AC-7）：advisory lock + 唯一约束兜底；姓名/手机号经 `encryptPiiWithBlindIndex`
+   * 加密并写盲索引；同一事务写 `staff:create` 审计。返回脱敏摘要（version 固定为 0）。
+   */
+  async createStaff(input: { username: string; name: string; phone: string; initialPassword: string; roleCodes: InternalRoleCode[]; dataScopeMode?: DataScopeMode; projectIds?: string[] }, headers: HeaderContainer, actor: InternalActorContext, requestId: string): Promise<StaffSummary> {
+    const idempotencyKey = extractIdempotencyKey(headers), username = input.username, scope = `staff:create:${username}`;
+    const roleCodes = [...new Set(input.roleCodes)], projectIds = [...new Set(input.projectIds ?? [])], dataScopeMode = input.dataScopeMode ?? 'ASSIGNED_PROJECTS';
+    assertStaffPassword(input.initialPassword, { username, name: input.name });
+    return this.withAdvisoryLock('staff_account', `create:${username}`, async (tx) => {
+      const existing = await this.idempotencyStore.find<StaffSummary>(scope, idempotencyKey);
+      if (existing) return existing.result;
+      if (await tx.staffAccount.findUnique({ where: { username } })) throw new DomainHttpException(409, 'CONFLICT', '用户名已存在');
+      const name = await encryptPiiWithBlindIndex(this.piiCrypto, input.name, { field: 'name' });
+      const phone = await encryptPiiWithBlindIndex(this.piiCrypto, input.phone, { field: 'phone' });
+      if (await tx.staffAccount.findUnique({ where: { phoneBlindIndex: phone.blindIndex } })) throw new DomainHttpException(409, 'CONFLICT', '手机号已存在');
+      if (projectIds.length > 0) {
+        const existingProjects = await tx.project.count({ where: { id: { in: projectIds } } });
+        if (existingProjects !== projectIds.length) throw new DomainHttpException(400, 'VALIDATION_ERROR', '项目范围包含不存在的项目', [{ field: 'projectIds' }]);
+      }
+      const created = await tx.staffAccount.create({ data: {
+        username,
+        passwordHash: hashPassword(input.initialPassword),
+        nameCipher: name.ciphertext,
+        nameBlindIndex: name.blindIndex,
+        phoneCipher: phone.ciphertext,
+        phoneBlindIndex: phone.blindIndex,
+        status: 'ACTIVE',
+        dataScopeMode,
+        roleBindings: { create: roleCodes.map((roleCode) => ({ roleCode, createdBy: actor.staffId })) },
+        ...(projectIds.length > 0 ? { projectScopes: { create: projectIds.map((projectId) => ({ projectId, createdBy: actor.staffId })) } } : {}),
+      } });
+      const result = this.staffSummary(created, roleCodes, { mode: dataScopeMode, projectIds }, created.version);
+      await this.auditWriter.record(tx, {
+        actor: await this.auditActorSnapshot(tx, actor),
+        actionCode: 'staff:create',
+        resourceType: 'STAFF_ACCOUNT',
+        resourceId: created.id,
+        projectId: null,
+        beforeSnapshot: null,
+        afterSnapshot: { username, displayName: result.displayName, phone: result.phone, roles: roleCodes, dataScopeMode, projectIds, status: 'ACTIVE', version: 0 },
+        requestId,
+        idempotencyKey,
+        outcome: 'SUCCESS',
+      });
+      await this.idempotencyStore.save({ scope, key: idempotencyKey, result, createdAtMs: 0 });
+      return result;
+    });
+  }
+
+  /** 管理员查看脱敏员工列表（P-01 §6.2）：按 createdAt 倒序；绝不返回密码哈希、密文或盲索引。 */
+  async listStaff(query: { page: number; pageSize: number; status?: StaffAccountStatus }): Promise<{ items: StaffSummary[]; total: number; page: number; pageSize: number }> {
+    const where: Prisma.StaffAccountWhereInput = query.status ? { status: query.status } : {};
+    const [staff, total] = await Promise.all([
+      this.prisma.staffAccount.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize, include: { roleBindings: true, projectScopes: true } }),
+      this.prisma.staffAccount.count({ where }),
+    ]);
+    const items = staff.map((item) => this.staffSummary(item, item.roleBindings.map((binding) => binding.roleCode), { mode: item.dataScopeMode, projectIds: item.projectScopes.map((projectScope) => projectScope.projectId) }, item.version));
+    return { items, total, page: query.page, pageSize: query.pageSize };
+  }
+
+  /**
+   * 管理员重置密码（P-01 §6.2）：`RESIGNED` 不可重置（409）；同事务更新 scrypt 哈希、`tokenVersion + 1`、
+   * 撤销全部 `ACTIVE` 会话（`revokeReason = 'PASSWORD_RESET'`）、`version + 1` 并写 `staff:password_reset` 审计。
+   */
+  async resetStaffPassword(staffId: string, input: { newPassword: string; expectedVersion: number }, headers: HeaderContainer, actor: InternalActorContext, requestId: string): Promise<{ staffId: string; version: number; revokedSessionCount: number }> {
+    const idempotencyKey = extractIdempotencyKey(headers), scope = `staff:password:${staffId}`, now = this.clock.now();
+    return this.withAdvisoryLock('staff_account', staffId, async (tx) => {
+      const existing = await this.idempotencyStore.find<{ staffId: string; version: number; revokedSessionCount: number }>(scope, idempotencyKey);
+      if (existing) return existing.result;
+      const staff = await tx.staffAccount.findUnique({ where: { id: staffId } });
+      if (!staff) throw new DomainHttpException(404, 'NOT_FOUND', '员工账号不存在');
+      if (staff.status === 'RESIGNED') throw new DomainHttpException(409, 'CONFLICT', '已离职员工账号为终态，不可重置密码');
+      if (staff.version !== input.expectedVersion) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      assertStaffPassword(input.newPassword, { username: staff.username, name: decryptPii(staff.nameCipher) });
+      const nextVersion = staff.version + 1, nextTokenVersion = staff.tokenVersion + 1;
+      const updated = await tx.staffAccount.updateMany({ where: { id: staffId, version: input.expectedVersion }, data: { passwordHash: hashPassword(input.newPassword), tokenVersion: nextTokenVersion, version: nextVersion } });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      const revoked = await tx.staffSession.updateMany({ where: { staffId, status: 'ACTIVE' }, data: { status: 'REVOKED', revokeReason: 'PASSWORD_RESET', revokedAt: now } });
+      const result = { staffId, version: nextVersion, revokedSessionCount: revoked.count };
+      await this.auditWriter.record(tx, {
+        actor: await this.auditActorSnapshot(tx, actor),
+        actionCode: 'staff:password_reset',
+        resourceType: 'STAFF_ACCOUNT',
+        resourceId: staffId,
+        projectId: null,
+        beforeSnapshot: { version: staff.version, tokenVersion: staff.tokenVersion },
+        afterSnapshot: { version: nextVersion, tokenVersion: nextTokenVersion, revokedSessionCount: revoked.count },
+        requestId,
+        idempotencyKey,
+        outcome: 'SUCCESS',
+      });
       await this.idempotencyStore.save({ scope, key: idempotencyKey, result, createdAtMs: 0 });
       return result;
     });

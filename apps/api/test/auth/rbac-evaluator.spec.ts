@@ -23,7 +23,7 @@ const CONFIRMED_ALLOW_BY_ROLE: Record<string, string[]> = {
   LEASING: ['room:read', 'room:write', 'tenant:write', 'tenant:initial_review', 'contract:write', 'billing:generate', 'checkout:inspect', 'checkout:approve:node1', 'repair:handle'],
   FINANCE: ['room:read', 'billing:collect', 'checkout:approve:node4', 'checkout:refund', 'performance:manage'],
   BUSINESS_MANAGER: ['checkout:approve:node2'],
-  REGIONAL_MANAGER: ['checkout:approve:node3', 'performance:manage'],
+  REGIONAL_MANAGER: ['checkout:approve:node3', 'performance:manage', 'staff:manage'],
 };
 
 describe('权限矩阵单一数据源（P-01 §3.3/§3.4，供 #161 参数化 Runner 枚举）', () => {
@@ -55,7 +55,12 @@ describe('权限矩阵单一数据源（P-01 §3.3/§3.4，供 #161 参数化 Ru
     expect(evaluatePermission('checkout:approve:node3', ['LEASING'])).toBe('DENY');
     expect(evaluatePermission('performance:manage', ['REGIONAL_MANAGER'])).toBe('ALLOW');
     expect(evaluatePermission('performance:manage', ['LEASING'])).toBe('DENY');
-    for (const operationCode of ['pricing:write', 'tenant:final_review', 'paper_contract:manage', 'entrust:report_export', 'document:view_original', 'staff:manage']) {
+    // P-01 §3.3 / #288 拍板：员工管理仅由 REGIONAL_MANAGER 承担，其余内部角色显式拒绝。
+    expect(evaluatePermission('staff:manage', ['REGIONAL_MANAGER'])).toBe('ALLOW');
+    expect(evaluatePermission('staff:manage', ['LEASING'])).toBe('DENY');
+    expect(evaluatePermission('staff:manage', ['FINANCE'])).toBe('DENY');
+    expect(evaluatePermission('staff:manage', ['BUSINESS_MANAGER'])).toBe('DENY');
+    for (const operationCode of ['pricing:write', 'tenant:final_review', 'paper_contract:manage', 'entrust:report_export', 'document:view_original']) {
       for (const role of MATRIX_ROLES) {
         expect(evaluatePermission(operationCode, [role])).toBe('PENDING');
       }
