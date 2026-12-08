@@ -38,7 +38,7 @@ const REGISTERED_OPERATION_CODES: readonly string[] = [
   'room:read', 'room:write', 'pricing:write', 'tenant:write', 'tenant:initial_review', 'tenant:final_review',
   'contract:write', 'paper_contract:manage', 'billing:generate', 'billing:collect', 'billing:waive',
   'checkout:inspect', 'checkout:approve:node1', 'checkout:approve:node2', 'checkout:approve:node3', 'checkout:approve:node4',
-  'checkout:refund', 'repair:handle', 'performance:manage', 'entrust:report_export', 'document:view_original', 'staff:manage', 'project:create',
+  'checkout:refund', 'repair:handle', 'performance:manage', 'entrust:report_export', 'document:view_original', 'staff:manage',
 ];
 
 const handledOperations: string[] = [];
@@ -74,7 +74,6 @@ class PermissionProbeController {
   @scopedProbe('entrust:report_export') entrustReportExport() { return handle('entrust:report_export'); }
   @scopedProbe('document:view_original') documentViewOriginal() { return handle('document:view_original'); }
   @plainProbe('staff:manage') staffManage() { return handle('staff:manage'); }
-  @plainProbe('project:create') projectCreate() { return handle('project:create'); }
 }
 
 @Module({ imports: [AuthModule.forRoot(clock)], controllers: [HealthController, PermissionProbeController], providers: [PrismaService, { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor }, { provide: APP_FILTER, useClass: GlobalHttpExceptionFilter }] })

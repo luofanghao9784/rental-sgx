@@ -16,7 +16,7 @@ const EXPECTED_OPERATION_CODES = [
   'contract:write', 'paper_contract:manage', 'billing:generate', 'billing:collect', 'billing:waive',
   'checkout:inspect', 'checkout:approve:node1', 'checkout:approve:node2', 'checkout:approve:node3',
   'checkout:approve:node4', 'checkout:refund', 'repair:handle', 'performance:manage',
-  'entrust:report_export', 'document:view_original', 'staff:manage', 'project:create',
+  'entrust:report_export', 'document:view_original', 'staff:manage',
 ];
 // 已固化单元格（负责人签字前不得写成业务断言，PENDING 行仅断言仍为 PENDING）。
 const CONFIRMED_ALLOW_BY_ROLE: Record<string, string[]> = {
@@ -27,10 +27,10 @@ const CONFIRMED_ALLOW_BY_ROLE: Record<string, string[]> = {
 };
 
 describe('权限矩阵单一数据源（P-01 §3.3/§3.4，供 #161 参数化 Runner 枚举）', () => {
-  it('矩阵完整性：23 个操作码、4 类角色、无空单元格、无重复、项目范围标记符合 Spec', () => {
-    expect(PERMISSION_MATRIX).toHaveLength(23);
+  it('矩阵完整性：22 个操作码、4 类角色、无空单元格、无重复、项目范围标记符合 Spec', () => {
+    expect(PERMISSION_MATRIX).toHaveLength(22);
     expect(PERMISSION_OPERATION_CODES).toEqual(EXPECTED_OPERATION_CODES);
-    expect(new Set(PERMISSION_OPERATION_CODES).size).toBe(23);
+    expect(new Set(PERMISSION_OPERATION_CODES).size).toBe(22);
     expect(MATRIX_ROLES).toEqual(['LEASING', 'FINANCE', 'BUSINESS_MANAGER', 'REGIONAL_MANAGER']);
     for (const entry of PERMISSION_MATRIX) {
       expect(entry.domainIssue).toMatch(/^#\d+/);
@@ -39,7 +39,7 @@ describe('权限矩阵单一数据源（P-01 §3.3/§3.4，供 #161 参数化 Ru
         expect(['ALLOW', 'DENY', 'PENDING'].includes(entry.decisions[role])).toBe(true);
       }
     }
-    expect(PERMISSION_MATRIX.filter((entry) => !entry.requiresProjectScope).map((entry) => entry.operationCode)).toEqual(['staff:manage', 'project:create']);
+    expect(PERMISSION_MATRIX.filter((entry) => !entry.requiresProjectScope).map((entry) => entry.operationCode)).toEqual(['staff:manage']);
   });
 
   it('已固化单元格：ALLOW/DENY 按 Spec 判定，全待确认行保持 PENDING', () => {
@@ -55,10 +55,6 @@ describe('权限矩阵单一数据源（P-01 §3.3/§3.4，供 #161 参数化 Ru
     expect(evaluatePermission('checkout:approve:node3', ['LEASING'])).toBe('DENY');
     expect(evaluatePermission('performance:manage', ['REGIONAL_MANAGER'])).toBe('ALLOW');
     expect(evaluatePermission('performance:manage', ['LEASING'])).toBe('DENY');
-    // RQ-002 §3.2：project:create 的 LEASING/BM/RM 待确认（PENDING fail-closed）、FINANCE 拒绝。
-    expect(evaluatePermission('project:create', ['LEASING'])).toBe('PENDING');
-    expect(evaluatePermission('project:create', ['FINANCE'])).toBe('DENY');
-    expect(evaluatePermission('project:create', ['BUSINESS_MANAGER'])).toBe('PENDING');
     for (const operationCode of ['pricing:write', 'tenant:final_review', 'paper_contract:manage', 'entrust:report_export', 'document:view_original', 'staff:manage']) {
       for (const role of MATRIX_ROLES) {
         expect(evaluatePermission(operationCode, [role])).toBe('PENDING');

@@ -137,13 +137,15 @@ describe('RQ-002 建项目：project:create 为待确认单元格（PENDING fail
     expect(() => projectCreateSchema.parse({ ...VALID_PROJECT_BODY, handoverDate: '2026-02-30' })).toThrow();
     expect(() => projectCreateSchema.parse({ ...VALID_PROJECT_BODY, unknownField: 'x' })).toThrow();
     for (const payload of [{ vacantDays: 1 }, { vacant_days: 1 }, { nested: [{ VacantDays: 1 }] }]) {
-      let thrown: unknown;
-      try { assertNoVacantDays(payload); } catch (error) { thrown = error; }
-      expect(thrown).toBeInstanceOf(DomainHttpException);
-      expect((thrown as DomainHttpException).errorCode).toBe('VACANT_DAYS_READONLY');
+      let errorCode: string | null = null;
+      try {
+        assertNoVacantDays(payload);
+      } catch (error) {
+        expect(error).toBeInstanceOf(DomainHttpException);
+        errorCode = (error as DomainHttpException).errorCode;
+      }
+      expect(errorCode).toBe('VACANT_DAYS_READONLY');
     }
-    let cleanThrow: unknown = null;
-    try { assertNoVacantDays(VALID_PROJECT_BODY); } catch (error) { cleanThrow = error; }
-    expect(cleanThrow).toBeNull();
+    assertNoVacantDays(VALID_PROJECT_BODY);
   });
 });

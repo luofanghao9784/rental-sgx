@@ -57,13 +57,25 @@ export const PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('entrust:report_export', '#19', [PENDING, PENDING, PENDING, PENDING]),
   row('document:view_original', '#19/#50', [PENDING, PENDING, PENDING, PENDING]),
   row('staff:manage', '#51', [PENDING, PENDING, PENDING, PENDING], false),
+];
+
+/**
+ * RQ-002 §3.2 的 project:create 单元格：LEASING/BUSINESS_MANAGER/REGIONAL_MANAGER 待确认、
+ * FINANCE 拒绝，且建项目不绑定项目范围（requiresProjectScope=false）。
+ * TBD-RQ002-09 未拍板前先登记为 TBD 扩展行，不改动 P-01 已签字的 PERMISSION_MATRIX（22 行）；
+ * 拍板完成后整体迁入 PERMISSION_MATRIX，并同步矩阵操作数断言。
+ */
+export const TBD_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('project:create', '#56', [PENDING, DENY, PENDING, PENDING], false),
 ];
+
+/** 运行时实际参与判定的矩阵：P-01 已固化行 + 等待负责人拍板的 TBD 扩展行。 */
+export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
-  return PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
+  return EVALUATED_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
 }
 
 export const FAIL_CLOSED_MULTI_ROLE_STRATEGY: RoleDecisionMergeStrategy = Object.freeze({
@@ -87,5 +99,5 @@ export function permissionsForRoles(
   roles: readonly InternalRoleCode[],
   strategy: RoleDecisionMergeStrategy = FAIL_CLOSED_MULTI_ROLE_STRATEGY,
 ): string[] {
-  return PERMISSION_MATRIX.filter((entry) => evaluatePermission(entry.operationCode, roles, strategy) === ALLOW).map((entry) => entry.operationCode);
+  return EVALUATED_PERMISSION_MATRIX.filter((entry) => evaluatePermission(entry.operationCode, roles, strategy) === ALLOW).map((entry) => entry.operationCode);
 }
