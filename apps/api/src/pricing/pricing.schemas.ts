@@ -45,6 +45,17 @@ export const pricingRoomPreviewBodySchema = z
   .object({ unitPrice: pricingMoneySchema, leaseMode: pricingLeaseModeSchema.optional() })
   .strict();
 
+/** PUT /rooms/:roomId/pricing 请求体（RQ-003 §5.2）：单价字符串 + expectedVersion CAS + 变更原因。 */
+export const pricingRoomUpdateBodySchema = z
+  .object({
+    unitPrice: pricingMoneySchema,
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数').nullable(),
+    reason: z.string().trim().min(1, '变更原因不能为空').max(500, '变更原因不能超过 500 字'),
+  })
+  .strict();
+
+export type PricingRoomUpdateBody = z.infer<typeof pricingRoomUpdateBodySchema>;
+
 export type PricingRoomQuery = z.infer<typeof pricingRoomQuerySchema>;
 export type PricingRoomPreviewBody = z.infer<typeof pricingRoomPreviewBodySchema>;
 
