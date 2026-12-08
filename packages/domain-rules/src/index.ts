@@ -7,3 +7,4 @@ export * from './masking';
 export * from './clock';
 export * from './money-guard';
 export * from './masking-guard';
+export * from './tenant-eligibility';
