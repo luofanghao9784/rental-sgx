@@ -1,0 +1,178 @@
+import 'reflect-metadata';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
+import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import { createFixedClock } from '@sgx/domain-rules/clock';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { encryptPii, hashPassword } from '../../src/auth/auth-crypto';
+import { AuthModule } from '../../src/auth/auth.module';
+import { GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from '../../src/common/http-envelope';
+import { PrismaService } from '../../src/common/prisma.service';
+import { ExternalAuthModule } from '../../src/external-auth/external-auth.module';
+import { FILES_DEFAULT_POLICY_CONFIG } from '../../src/files/files.constants';
+import { FilesModule } from '../../src/files/files.module';
+import { FILE_BIZ_TYPES, FileAssetMetadataSchema } from '../../src/files/files.schemas';
+import { InMemoryObjectStorage } from '../../src/files/object-storage.memory';
+import { HealthController } from '../../src/health.controller';
+
+const BASE_DB_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || 'postgresql://sgx_app:sgx_app_dev@127.0.0.1:5432/rental_sgx_test';
+const MIGRATOR_BASE_URL = process.env.TEST_MIGRATOR_DATABASE_URL || BASE_DB_URL;
+const SCHEMA_NAME = `sgx_test_files_${randomUUID().slice(0, 8)}`;
+const withSchema = (rawUrl: string) => { const u = new URL(rawUrl); u.searchParams.set('schema', SCHEMA_NAME); return u.toString(); };
+const TEST_DB_URL = withSchema(BASE_DB_URL);
+const MIGRATOR_DB_URL = withSchema(MIGRATOR_BASE_URL);
+const clock = createFixedClock('2026-12-08');
+const storage = new InMemoryObjectStorage();
+const TEST_POLICY = {
+  ...FILES_DEFAULT_POLICY_CONFIG,
+  rules: Object.fromEntries(FILE_BIZ_TYPES.map((bizType) => [bizType, { ...FILES_DEFAULT_POLICY_CONFIG.rules[bizType], maxSizeBytes: 64 }])),
+} as typeof FILES_DEFAULT_POLICY_CONFIG;
+const PDF_PREFIX = Buffer.from('%PDF-');
+const VALID_CONTENT = Buffer.concat([PDF_PREFIX, Buffer.from('测试-勿用-文件')]);
+
+@Module({
+  imports: [AuthModule.forRoot(clock), ExternalAuthModule.forRoot({ clock }), FilesModule.forRoot({ clock, storagePort: storage, policyConfig: TEST_POLICY })],
+  controllers: [HealthController],
+  providers: [PrismaService, { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor }, { provide: APP_FILTER, useClass: GlobalHttpExceptionFilter }],
+})
+class TestFilesAppModule {}
+
+type StaffRole = 'LEASING' | 'FINANCE' | 'BUSINESS_MANAGER';
+type ProbeMethod = 'GET' | 'POST';
+let app: NestFastifyApplication, prisma: PrismaService, migrator: PrismaService;
+let projectAId: string, projectBId: string, leasingToken: string, financeToken: string, adminToken: string;
+
+async function req(method: ProbeMethod, url: string, opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  if (opts.body !== undefined) headers['content-type'] = 'application/json';
+  const res = await app.getHttpAdapter().getInstance().inject({ method, url, headers, payload: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+  return { status: res.statusCode, body: res.json() as { success?: boolean; data?: Record<string, unknown>; error?: { code: string; message: string } } };
+}
+const uploadBody = (overrides: Record<string, unknown> = {}) => ({ fileName: '测试-勿用-合同扫描件.pdf', mimeType: 'application/pdf', bizType: 'CONTRACT_SCAN', contentBase64: VALID_CONTENT.toString('base64'), ...overrides });
+const projectFilesUrl = (projectId: string) => `/api/v1/projects/${projectId}/files`;
+const idemKey = (tag: string) => ({ 'Idempotency-Key': `idem-files-${tag}-${randomUUID()}` });
+const createProject = (name: string) => prisma.project.create({ data: { code: `测试-勿用-${randomUUID().slice(0, 8)}`, name, contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+async function createStaffToken(roles: StaffRole[], projectIds: string[]): Promise<string> {
+  const s = randomUUID().slice(0, 8);
+  const staff = await prisma.staffAccount.create({ data: { username: `测试-勿用-files-${s}`, passwordHash: hashPassword('SgxTestPass!2026'), nameCipher: encryptPii('测试-勿用-员工'), nameBlindIndex: `bi-fn-${s}`, phoneCipher: encryptPii('13800138000'), phoneBlindIndex: `bi-fp-${s}`, roleBindings: { create: roles.map((roleCode) => ({ roleCode, createdBy: '测试-勿用-seed' })) }, projectScopes: { create: projectIds.map((projectId) => ({ projectId, createdBy: '测试-勿用-seed' })) } } });
+  const login = await req('POST', '/api/v1/auth/login', { body: { username: staff.username, password: 'SgxTestPass!2026' } });
+  expect(login.status).toBe(200);
+  return (login.body.data as { accessToken: string }).accessToken;
+}
+async function createClientToken(): Promise<string> {
+  const s = randomUUID().slice(0, 8), username = `测试-勿用-client-${s}`;
+  const party = await prisma.entrustParty.create({ data: { oralName: `测试-勿用-委托方-${s}`, agreementPartyName: `测试-勿用-运营方-${s}` } });
+  const created = await req('POST', '/api/v1/external-subjects', { token: adminToken, headers: { 'Idempotency-Key': `idem-client-${s}` }, body: { subjectType: 'CLIENT_READONLY', username, password: 'SgxTestPass!2026', displayName: '测试-勿用-委托方代表', phone: '13900000022', entrustPartyId: party.id, projectIds: [projectAId] } });
+  expect(created.status).toBe(201);
+  const login = await req('POST', '/api/v1/external/auth/login', { body: { credentialType: 'PASSWORD', identifier: username, secretOrCode: 'SgxTestPass!2026' } });
+  expect(login.status).toBe(200);
+  return (login.body.data as { accessToken: string }).accessToken;
+}
+
+beforeAll(async () => {
+  migrator = new PrismaService({ datasources: { db: { url: MIGRATOR_BASE_URL } } });
+  await migrator.$connect();
+  await migrator.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS "${SCHEMA_NAME}"`);
+  await migrator.$executeRawUnsafe(`GRANT ALL ON SCHEMA "${SCHEMA_NAME}" TO PUBLIC`);
+  execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { cwd: path.resolve(__dirname, '../..'), env: { ...process.env, DATABASE_URL: MIGRATOR_DB_URL }, stdio: 'pipe' });
+  await migrator.$executeRawUnsafe(`GRANT USAGE ON SCHEMA "${SCHEMA_NAME}" TO PUBLIC`);
+  await migrator.$executeRawUnsafe(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${SCHEMA_NAME}" TO PUBLIC`);
+  process.env.DATABASE_URL = TEST_DB_URL;
+  app = await NestFactory.create<NestFastifyApplication>(TestFilesAppModule, new FastifyAdapter({ logger: false }), { logger: false });
+  await app.init();
+  prisma = app.get(PrismaService);
+});
+afterAll(async () => {
+  if (app) await app.close();
+  if (migrator) { await migrator.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${SCHEMA_NAME}" CASCADE`); await migrator.$disconnect(); }
+});
+beforeEach(async () => {
+  clock.reset();
+  await migrator.$executeRawUnsafe(`TRUNCATE TABLE "${SCHEMA_NAME}"."audit_logs"`);
+  await prisma.fileAsset.deleteMany();
+  await prisma.externalSubjectAccount.deleteMany({ where: { username: { startsWith: '测试-勿用-' } } });
+  await prisma.staffAccount.deleteMany({ where: { username: { startsWith: '测试-勿用-' } } });
+  await prisma.entrustParty.deleteMany({ where: { oralName: { startsWith: '测试-勿用-' } } });
+  await prisma.project.deleteMany({ where: { code: { startsWith: '测试-勿用-' } } });
+  projectAId = (await createProject('测试-勿用-项目A')).id;
+  projectBId = (await createProject('测试-勿用-项目B')).id;
+  leasingToken = await createStaffToken(['LEASING'], [projectAId]);
+  financeToken = await createStaffToken(['FINANCE'], [projectAId]);
+  adminToken = await createStaffToken(['BUSINESS_MANAGER'], []);
+});
+
+describe('文件上传（真 PG 集成，P-02 AC-01/AC-06）', () => {
+  it('上传成功写入 PENDING_SCAN 元数据与同事务 file:upload 审计，同键重放同 fileId 且不重复写，异内容 409', async () => {
+    const body = uploadBody(), headers = idemKey('ok');
+    const ok = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers, body });
+    expect(ok.status).toBe(201);
+    const meta = FileAssetMetadataSchema.parse(ok.body.data);
+    expect(meta).toMatchObject({ projectId: projectAId, roomId: null, bizType: 'CONTRACT_SCAN', sensitivity: 'GENERAL_ATTACHMENT', scanStatus: 'PENDING_SCAN', lifecycleStatus: 'ACTIVE', version: 0, sizeBytes: VALID_CONTENT.length });
+    const row = await prisma.fileAsset.findUnique({ where: { id: meta.fileId } });
+    expect(row).toMatchObject({ projectId: projectAId, uploadedByActorType: 'INTERNAL_STAFF', scanStatus: 'PENDING_SCAN', lifecycleStatus: 'ACTIVE' });
+    const audits = await prisma.auditLog.findMany({ where: { resourceId: meta.fileId } });
+    expect(audits.map((audit) => audit.actionCode)).toEqual(['file:upload']);
+    expect(audits[0]?.projectId).toBe(projectAId);
+    const replay = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers, body });
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as { fileId: string }).fileId).toBe(meta.fileId);
+    expect(await prisma.fileAsset.count()).toBe(1);
+    expect(await prisma.auditLog.count()).toBe(1);
+    const conflictBody = uploadBody({ contentBase64: Buffer.concat([PDF_PREFIX, Buffer.from('测试-勿用-另一份')]).toString('base64') });
+    const conflict = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers, body: conflictBody });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('CONFLICT');
+  });
+
+  it('幂等键缺失/过短与空文件、伪造类型、超上限均返回确定 400 且零写入', async () => {
+    const url = projectFilesUrl(projectAId);
+    expect((await req('POST', url, { token: leasingToken, body: uploadBody() })).body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    expect((await req('POST', url, { token: leasingToken, headers: { 'Idempotency-Key': 'too-short' }, body: uploadBody() })).body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect((await req('POST', url, { token: leasingToken, headers: idemKey('empty'), body: uploadBody({ contentBase64: '====' }) })).body.error?.code).toBe('FILE_REQUIRED');
+    const fake = await req('POST', url, { token: leasingToken, headers: idemKey('fake'), body: uploadBody({ fileName: '测试-勿用-伪装.png', mimeType: undefined, contentBase64: Buffer.from('MZ测试-勿用').toString('base64') }) });
+    expect(fake.body.error?.code).toBe('FILE_TYPE_NOT_ALLOWED');
+    const big = await req('POST', url, { token: leasingToken, headers: idemKey('big'), body: uploadBody({ contentBase64: Buffer.concat([PDF_PREFIX, Buffer.alloc(100)]).toString('base64') }) });
+    expect(big.body.error?.code).toBe('FILE_SIZE_EXCEEDED');
+    expect(await prisma.fileAsset.count()).toBe(0);
+    expect(await prisma.auditLog.count()).toBe(0);
+  });
+
+  it('共享路由鉴权：CLIENT_READONLY 与 FINANCE(PENDING) 403，跨项目 EXISTING/MISSING 同构 403，未认证 401，均零写入', async () => {
+    const clientToken = await createClientToken();
+    const client = await req('POST', projectFilesUrl(projectAId), { token: clientToken, headers: idemKey('client'), body: uploadBody() });
+    expect(client.status).toBe(403);
+    expect(client.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const finance = await req('POST', projectFilesUrl(projectAId), { token: financeToken, headers: idemKey('finance'), body: uploadBody() });
+    expect(finance.status).toBe(403);
+    expect(finance.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const crossExisting = await req('POST', projectFilesUrl(projectBId), { token: leasingToken, headers: idemKey('cross'), body: uploadBody() });
+    const crossMissing = await req('POST', projectFilesUrl(randomUUID()), { token: leasingToken, headers: idemKey('missing'), body: uploadBody() });
+    for (const res of [crossExisting, crossMissing]) {
+      expect(res.status).toBe(403);
+      expect(res.body).toMatchObject({ success: false, error: { code: 'AUTH_FORBIDDEN' } });
+      expect(res.body.data).toBeUndefined();
+    }
+    expect(crossMissing.body.error).toEqual(crossExisting.body.error);
+    const unauthenticated = await req('POST', projectFilesUrl(projectAId), { headers: idemKey('anon'), body: uploadBody() });
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    expect(await prisma.fileAsset.count()).toBe(0);
+  });
+
+  it('审计写入失败时上传事务回滚并返回 500 AUDIT_WRITE_FAILED，不返回元数据', async () => {
+    await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs" RENAME TO "audit_logs_off"`);
+    try {
+      const res = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers: idemKey('audit-fail'), body: uploadBody() });
+      expect(res.status).toBe(500);
+      expect(res.body.error?.code).toBe('AUDIT_WRITE_FAILED');
+      expect(res.body.data).toBeUndefined();
+      expect(await prisma.fileAsset.count()).toBe(0);
+    } finally {
+      await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
+    }
+  });
+});
