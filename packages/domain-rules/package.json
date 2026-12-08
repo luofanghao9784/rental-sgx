@@ -32,6 +32,10 @@
     "./clock": {
       "types": "./src/clock.ts",
       "default": "./src/clock.ts"
+    },
+    "./money-guard": {
+      "types": "./src/money-guard.ts",
+      "default": "./src/money-guard.ts"
     }
   },
   "scripts": {
