@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Req, UseGuard
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { assertNoRoomNumber, assertNoVacantDays, buildingCreateSchema, furnitureItemsReplaceSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
+import { assertNoRoomNumber, assertNoVacantDays, broadbandActionSchema, buildingCreateSchema, furnitureItemsReplaceSchema, projectCreateSchema, roomCreateSchema, roomUpdateSchema, toRoomCreateCommand } from './property-write.schemas';
 import { PropertyWriteService } from './property-write.service';
 
 @Controller('api/v1')
@@ -64,5 +64,15 @@ export class PropertyWriteController {
   @ProjectScopeSource({ kind: 'ROOM', from: 'params', key: 'roomId' })
   async getRoomReadiness(@Param('roomId') roomId: string) {
     return this.service.getRoomReadiness(roomId);
+  }
+
+  @Post('rooms/:roomId/broadband/actions')
+  @HttpCode(200)
+  @RequirePermission('room:write')
+  @ProjectScopeSource({ kind: 'ROOM', from: 'params', key: 'roomId' })
+  async broadbandAction(@Req() req: AuthenticatedRequest, @Param('roomId') roomId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    assertNoVacantDays(body);
+    return this.service.broadbandAction(roomId, broadbandActionSchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 }

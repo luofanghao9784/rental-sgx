@@ -104,6 +104,10 @@
       "types": "./src/project-occupancy.ts",
       "require": "./dist/project-occupancy.js",
       "default": "./src/project-occupancy.ts"
+    },
+    "./broadband-rules": {
+      "types": "./src/broadband-rules.ts",
+      "default": "./src/broadband-rules.ts"
     }
   },
   "scripts": {

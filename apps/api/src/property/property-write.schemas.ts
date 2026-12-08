@@ -144,3 +144,16 @@ export const furnitureItemsReplaceSchema = z
 
 export type FurnitureItemInput = z.infer<typeof furnitureItemSchema>;
 export type FurnitureItemsReplaceInput = z.infer<typeof furnitureItemsReplaceSchema>;
+
+/** POST /rooms/:roomId/broadband/actions（RQ-002 §4.4、§6.2）：OPEN 时缴费方式二选一必填由业务层校验。 */
+export const broadbandActionSchema = z
+  .object({
+    action: z.enum(['OPEN', 'SUSPEND', 'CANCEL']),
+    paymentMethod: z.enum(['UNIFIED', 'TENANT_SELF']).optional(),
+    accountNo: z.string().trim().min(1).max(64).optional(),
+    remark: z.string().trim().max(200).optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type BroadbandActionInput = z.infer<typeof broadbandActionSchema>;

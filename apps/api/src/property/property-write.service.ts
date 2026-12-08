@@ -3,6 +3,8 @@ import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
 import { maskName } from '@sgx/domain-rules/masking';
 import { PROPERTY_RULE_ERROR_CODES, PropertyRuleError, canModifyFurnitureList, evaluateFurnitureReadiness, validateFurnitureItems, type PropertyRoomStatus } from '@sgx/domain-rules/property-rules';
+import { BROADBAND_RULE_ERROR_CODES, resolveBroadbandTransition, type BroadbandPaymentMethod, type BroadbandStatus } from '@sgx/domain-rules/broadband-rules';
+import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
 import { AuditLogWriter } from '../audit/audit-log.writer';
 import type { InternalActorContext } from '../auth/auth.constants';
@@ -10,7 +12,7 @@ import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, 
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { PropertyReadService } from './property-read.service';
-import type { BuildingCreateInput, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
+import type { BroadbandActionInput, BuildingCreateInput, FurnitureItemsReplaceInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -76,6 +78,15 @@ export interface RoomReadinessPayload {
   readiness: boolean;
   missingCount: number;
   blockReason: string | null;
+}
+
+// RQ-002 §6.2 POST /rooms/:roomId/broadband/actions 响应。
+export interface BroadbandActionPayload {
+  roomId: string;
+  broadbandStatus: BroadbandStatus;
+  paymentMethod: BroadbandPaymentMethod | null;
+  eventId: string;
+  version: number;
 }
 
 // RQ-002 §7 AC-2：空清单/数量非法/参考价值为负属参数错误 400；重名、在租锁定、缺项不可招租属冲突 409。
@@ -157,6 +168,7 @@ export class PropertyWriteService {
     private readonly readService: PropertyReadService,
     @Inject(PROPERTY_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
     private readonly auditWriter: AuditLogWriter,
+    @Inject(CLOCK_PORT) private readonly clock: ClockPort,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(prisma as unknown as PrismaLikeClient<Prisma.TransactionClient>);
   }
@@ -436,5 +448,81 @@ export class PropertyWriteService {
     if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
     const evaluation = evaluateFurnitureReadiness({ items: room.furnitureItems });
     return { roomId, readiness: evaluation.ready, missingCount: evaluation.missingCount, blockReason: evaluation.errorCode };
+  }
+
+  /**
+   * POST /rooms/:roomId/broadband/actions（RQ-002 §4.4、§6.2）：状态机 + 'room' 咨询锁 + 幂等键 + version CAS；
+   * 合法动作写 RoomBroadbandEvent（操作人/时间）并同事务写 room:broadband_update 审计。
+   */
+  async broadbandAction(
+    roomId: string,
+    input: BroadbandActionInput,
+    idempotencyKey: string | undefined,
+    actor: InternalActorContext | undefined,
+    requestId: string,
+  ): Promise<BroadbandActionPayload> {
+    if (!actor) throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未认证');
+    const expectedFingerprint = fingerprint({ kind: 'room:broadband:action', roomId, ...input });
+    const result = await executeGuardedWrite<IdempotentResult<BroadbandActionPayload>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'room', resourceId: roomId },
+      idempotencyScope: 'property:room:broadband:action',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const room = await tx.client.room.findUnique({
+          where: { id: roomId },
+          select: { id: true, projectId: true, broadbandStatus: true, broadbandPaymentMethod: true, version: true },
+        });
+        if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+        const decision = resolveBroadbandTransition({
+          currentStatus: room.broadbandStatus as BroadbandStatus,
+          action: input.action,
+          paymentMethod: (input.paymentMethod ?? room.broadbandPaymentMethod) as BroadbandPaymentMethod | null,
+        });
+        if (!decision.ok || decision.errorCode !== null) {
+          const errorCode = decision.errorCode ?? BROADBAND_RULE_ERROR_CODES.STATUS_TRANSITION_INVALID;
+          const status = errorCode === BROADBAND_RULE_ERROR_CODES.PAYMENT_METHOD_REQUIRED ? 400 : 409;
+          throw new DomainHttpException(status, errorCode, '宽带状态流转不合法');
+        }
+        const event = await tx.client.roomBroadbandEvent.create({
+          data: {
+            projectId: room.projectId,
+            roomId,
+            action: input.action,
+            paymentMethod: decision.paymentMethod as BroadbandPaymentMethod,
+            accountNo: input.accountNo ?? null,
+            operatorId: actor.staffId,
+            operatedAt: this.clock.now(),
+            remark: input.remark ?? null,
+          },
+        });
+        const updated = await tx.client.room.updateMany({
+          where: { id: roomId, version: input.expectedVersion },
+          data: { broadbandStatus: decision.nextStatus, broadbandPaymentMethod: decision.paymentMethod, version: { increment: 1 } },
+        });
+        if (updated.count === 0) throw new DomainHttpException(409, 'VERSION_CONFLICT', '房间版本已变更，请刷新后重试');
+        const auditActor = { actorType: 'INTERNAL_STAFF' as const, actorId: actor.staffId, actorName: maskName(actor.staffId), actorRoles: actor.roles };
+        await this.auditWriter.record(tx.client, {
+          actor: auditActor,
+          actionCode: 'room:broadband_update',
+          resourceType: 'ROOM',
+          resourceId: roomId,
+          projectId: room.projectId,
+          roomId,
+          beforeSnapshot: { broadbandStatus: room.broadbandStatus, paymentMethod: room.broadbandPaymentMethod },
+          afterSnapshot: { broadbandStatus: decision.nextStatus, paymentMethod: decision.paymentMethod },
+          money: null,
+          requestId,
+          idempotencyKey: idempotencyKey ?? null,
+          outcome: 'SUCCESS',
+        });
+        return {
+          fingerprint: expectedFingerprint,
+          value: { roomId, broadbandStatus: decision.nextStatus, paymentMethod: decision.paymentMethod, eventId: event.id, version: room.version + 1 },
+        };
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
   }
 }

@@ -732,3 +732,142 @@ describe('RQ-002 房间配完准入只读查询（§6.2 GET /rooms/:roomId/readi
     expect(finance.body.data).toEqual({ roomId: readinessRoomId, readiness: false, missingCount: 0, blockReason: 'FURNITURE_LIST_EMPTY' });
   });
 });
+
+describe('RQ-002 宽带缴费方式与开通/停用/注销（§4.4、§6.2、§7 AC-3）', () => {
+  let broadbandRoomId = '';
+
+  const broadbandAction = async (token: string | undefined, body: unknown, idempotencyKey: string | undefined = randomUUID()) =>
+    req('POST', `/api/v1/rooms/${broadbandRoomId}/broadband/actions`, { token, body, idempotencyKey });
+
+  beforeEach(async () => {
+    const room = await prisma.room.create({
+      data: { projectId: projectAId, buildingId: buildingAId, roomNumber: `测试-勿用-BB-${randomUUID().slice(0, 8)}`, floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' },
+    });
+    broadbandRoomId = room.id;
+  });
+
+  it('OPEN 缺缴费方式 400 BROADBAND_PAYMENT_METHOD_REQUIRED 且零写入', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const res = await broadbandAction(token, { action: 'OPEN', expectedVersion: 0 });
+    expect(res.status).toBe(400);
+    expect(res.body.error?.code).toBe('BROADBAND_PAYMENT_METHOD_REQUIRED');
+    expect(await prisma.roomBroadbandEvent.count({ where: { roomId: broadbandRoomId } })).toBe(0);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: broadbandRoomId } });
+    expect(stored.broadbandStatus).toBe('NOT_OPENED');
+    expect(stored.version).toBe(0);
+  });
+
+  it('OPEN/SUSPEND/OPEN/CANCEL/OPEN 全链路：状态与缴费方式正确、事件与审计同事务留痕、版本递增', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const open = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'UNIFIED', accountNo: '测试-勿用-宽带-01', remark: '测试-勿用-开通', expectedVersion: 0 });
+    expect(open.status).toBe(200);
+    expect(open.body.data).toMatchObject({ roomId: broadbandRoomId, broadbandStatus: 'ACTIVE', paymentMethod: 'UNIFIED', version: 1 });
+    const suspend = await broadbandAction(token, { action: 'SUSPEND', expectedVersion: 1 });
+    expect(suspend.body.data).toMatchObject({ broadbandStatus: 'SUSPENDED', paymentMethod: 'UNIFIED', version: 2 });
+    const resume = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'TENANT_SELF', expectedVersion: 2 });
+    expect(resume.body.data).toMatchObject({ broadbandStatus: 'ACTIVE', paymentMethod: 'TENANT_SELF', version: 3 });
+    const cancel = await broadbandAction(token, { action: 'CANCEL', expectedVersion: 3 });
+    expect(cancel.body.data).toMatchObject({ broadbandStatus: 'CANCELLED', paymentMethod: 'TENANT_SELF', version: 4 });
+    const reopen = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'UNIFIED', expectedVersion: 4 });
+    expect(reopen.body.data).toMatchObject({ broadbandStatus: 'ACTIVE', paymentMethod: 'UNIFIED', version: 5 });
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: broadbandRoomId } });
+    expect(stored.broadbandStatus).toBe('ACTIVE');
+    expect(stored.broadbandPaymentMethod).toBe('UNIFIED');
+    expect(stored.version).toBe(5);
+    const events = await prisma.roomBroadbandEvent.findMany({ where: { roomId: broadbandRoomId }, orderBy: { operatedAt: 'asc' } });
+    expect(events).toHaveLength(5);
+    expect(events.map((event) => event.action)).toEqual(['OPEN', 'SUSPEND', 'OPEN', 'CANCEL', 'OPEN']);
+    expect(events[0].paymentMethod).toBe('UNIFIED');
+    expect(events[0].accountNo).toBe('测试-勿用-宽带-01');
+    expect(events[0].remark).toBe('测试-勿用-开通');
+    expect(events[0].operatedAt).toBeInstanceOf(Date);
+    const audits = await prisma.auditLog.findMany({ where: { resourceId: broadbandRoomId, actionCode: 'room:broadband_update' } });
+    expect(audits).toHaveLength(5);
+    expect(audits[0].resourceType).toBe('ROOM');
+    expect(audits[0].projectId).toBe(projectAId);
+    expect(audits[0].amountBefore).toBeNull();
+    const after = audits[0].afterSnapshot as { broadbandStatus: string; paymentMethod: string };
+    expect(after).toEqual({ broadbandStatus: 'ACTIVE', paymentMethod: 'UNIFIED' });
+  });
+
+  it('ACTIVE 重复 OPEN 409 BROADBAND_ALREADY_ACTIVE；NOT_OPENED 停用/注销、SUSPENDED 重复停用均 409 TRANSITION_INVALID', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    for (const body of [{ action: 'SUSPEND', expectedVersion: 0 }, { action: 'CANCEL', expectedVersion: 0 }]) {
+      const res = await broadbandAction(token, body);
+      expect(res.status).toBe(409);
+      expect(res.body.error?.code).toBe('BROADBAND_STATUS_TRANSITION_INVALID');
+    }
+    const open = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'UNIFIED', expectedVersion: 0 });
+    expect(open.status).toBe(200);
+    const duplicateOpen = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'TENANT_SELF', expectedVersion: 1 });
+    expect(duplicateOpen.status).toBe(409);
+    expect(duplicateOpen.body.error?.code).toBe('BROADBAND_ALREADY_ACTIVE');
+    const suspend = await broadbandAction(token, { action: 'SUSPEND', expectedVersion: 1 });
+    expect(suspend.status).toBe(200);
+    const duplicateSuspend = await broadbandAction(token, { action: 'SUSPEND', expectedVersion: 2 });
+    expect(duplicateSuspend.status).toBe(409);
+    expect(duplicateSuspend.body.error?.code).toBe('BROADBAND_STATUS_TRANSITION_INVALID');
+    expect(await prisma.roomBroadbandEvent.count({ where: { roomId: broadbandRoomId } })).toBe(2);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: broadbandRoomId } });
+    expect(stored.broadbandStatus).toBe('SUSPENDED');
+    expect(stored.version).toBe(2);
+  });
+
+  it('幂等键缺失/过短 400 零写入；同键重放同 eventId 不重复递增；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const body = { action: 'OPEN', paymentMethod: 'UNIFIED', expectedVersion: 0 };
+    const missing = await req('POST', `/api/v1/rooms/${broadbandRoomId}/broadband/actions`, { token, body });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const tooShort = await broadbandAction(token, body, 'short-key');
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect(await prisma.roomBroadbandEvent.count({ where: { roomId: broadbandRoomId } })).toBe(0);
+    const key = randomUUID();
+    const first = await broadbandAction(token, body, key);
+    expect(first.status).toBe(200);
+    const replay = await broadbandAction(token, body, key);
+    expect(replay.status).toBe(200);
+    expect(replay.body.data).toEqual(first.body.data);
+    expect(await prisma.roomBroadbandEvent.count({ where: { roomId: broadbandRoomId } })).toBe(1);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: broadbandRoomId } });
+    expect(stored.version).toBe(1);
+    const conflict = await broadbandAction(token, { action: 'SUSPEND', expectedVersion: 1 }, key);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('陈旧 expectedVersion 409 VERSION_CONFLICT；跨项目/不存在房间 403；FINANCE 403；未认证 401；vacantDays 400', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const open = await broadbandAction(token, { action: 'OPEN', paymentMethod: 'UNIFIED', expectedVersion: 0 });
+    expect(open.status).toBe(200);
+    const stale = await broadbandAction(token, { action: 'SUSPEND', expectedVersion: 0 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('VERSION_CONFLICT');
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PBB-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const buildingB = await prisma.building.create({ data: { projectId: projectB.id, code: '16栋', name: '测试-勿用-16栋', floorCount: 28, roomsPerFloor: 8 } });
+    const roomB = await prisma.room.create({ data: { projectId: projectB.id, buildingId: buildingB.id, roomNumber: '测试-勿用-BB-B01', floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' } });
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    for (const roomId of [roomB.id, randomUUID()]) {
+      const res = await req('POST', `/api/v1/rooms/${roomId}/broadband/actions`, { token: assignedToken, body: { action: 'OPEN', paymentMethod: 'UNIFIED', expectedVersion: 0 }, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+      expect(res.body.data).toBeUndefined();
+    }
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const finance = await req('POST', `/api/v1/rooms/${broadbandRoomId}/broadband/actions`, { token: financeToken, body: { action: 'SUSPEND', expectedVersion: 1 }, idempotencyKey: randomUUID() });
+    expect(finance.status).toBe(403);
+    expect(finance.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauth = await req('POST', `/api/v1/rooms/${broadbandRoomId}/broadband/actions`, { body: { action: 'SUSPEND', expectedVersion: 1 }, idempotencyKey: randomUUID() });
+    expect(unauth.status).toBe(401);
+    expect(unauth.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    for (const payload of [{ action: 'SUSPEND', expectedVersion: 1, vacantDays: 3 }, { action: 'SUSPEND', expectedVersion: 1, meta: { vacant_days: 3 } }]) {
+      const res = await req('POST', `/api/v1/rooms/${broadbandRoomId}/broadband/actions`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VACANT_DAYS_READONLY');
+    }
+    expect(await prisma.roomBroadbandEvent.count({ where: { roomId: roomB.id } })).toBe(0);
+    const storedB = await prisma.room.findUniqueOrThrow({ where: { id: roomB.id } });
+    expect(storedB.version).toBe(0);
+  });
+});
