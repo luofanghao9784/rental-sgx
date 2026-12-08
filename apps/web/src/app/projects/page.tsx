@@ -2,7 +2,10 @@
 
 import Link from 'next/link';
 import { ArrowRight, Building2 } from 'lucide-react';
+import { isPrototypeMode } from '@/components/auth-provider';
+import { HandoverLedgerPanel } from '@/components/property/handover-ledger-panel';
 import { PageHeader, PendingBadge, SectionCard, StatCard, StatusPill } from '@/components/prototype/ui';
+import { projectOccupancySummary } from '@/lib/property-pricing-client';
 import { formatArea, formatCount, formatMoney } from '@/prototype/format';
 import { occupancyStats } from '@/prototype/rules';
 import { usePrototypeState } from '@/prototype/store';
@@ -21,6 +24,14 @@ export default function ProjectsPage() {
   const { dataset } = usePrototypeState();
   const { project, buildings, rooms } = dataset;
   const stats = occupancyStats(rooms);
+  const occupancy = projectOccupancySummary({
+    totalRooms: stats.total,
+    readyRooms: stats.cleared,
+    occupiedRooms: stats.occupied,
+    availableRooms: stats.available,
+    unclearedRooms: stats.uncleared,
+    occupancyTarget: null,
+  });
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,6 +74,19 @@ export default function ProjectsPage() {
           <StatCard label="供电局电价" value="—" hint="拍板项 P-4 未给" pending />
         </div>
       </SectionCard>
+
+      <HandoverLedgerPanel
+        projectId={project.id}
+        initialLedger={{
+          projectId: project.id,
+          contractedAreaSqm: project.contractedArea,
+          cumulativeHandoverAreaSqm: project.contractedArea,
+          version: 0,
+          batches: [],
+        }}
+        occupancy={occupancy}
+        prototypeMode={isPrototypeMode()}
+      />
 
       <SectionCard title="楼栋" extra={<span className="text-[11.5px] text-mw-ink3">建档楼栋 {project.buildingCount} 栋</span>}>
         <div className="grid gap-3 lg:grid-cols-3">
