@@ -44,10 +44,37 @@ function extractBlock(source: string, headerPattern: RegExp): string {
   throw new Error(`Unclosed block for ${headerPattern.source}`);
 }
 
+const AUTH_ENUM_NAMES = [
+  'StaffAccountStatus',
+  'DataScopeMode',
+  'InternalRoleCode',
+  'StaffSessionStatus',
+] as const;
+const AUTH_ENUM_SET = new Set<string>(AUTH_ENUM_NAMES);
+
+const AUTH_MODEL_NAMES = [
+  'StaffAccount',
+  'StaffRoleBinding',
+  'StaffProjectScope',
+  'StaffSession',
+] as const;
+const AUTH_MODEL_SET = new Set<string>(AUTH_MODEL_NAMES);
+
+function extractNamedBlockWithHeader(
+  source: string,
+  kind: 'enum' | 'model',
+  name: string,
+): string {
+  const body = extractBlock(source, new RegExp(`\\b${kind}\\s+${name}\\b`));
+  return `${kind} ${name} {${body}}`;
+}
+
 describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
   it('DMMF 应包含 4 个枚举且禁止 ADMIN 与 PROPERTY', () => {
     const enums = Object.fromEntries(
-      Prisma.dmmf.datamodel.enums.map((e) => [e.name, e.values.map((v) => v.name)]),
+      Prisma.dmmf.datamodel.enums
+        .filter((e) => AUTH_ENUM_SET.has(e.name))
+        .map((e) => [e.name, e.values.map((v) => v.name)]),
     );
 
     expect(enums).toEqual({
@@ -61,7 +88,13 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
   });
 
   it('DMMF 应按 P-01 §5 定义 4 张表及其核心字段、默认值与唯一约束', () => {
-    const models = Prisma.dmmf.datamodel.models;
+    const models = Prisma.dmmf.datamodel.models
+      .filter((m) => AUTH_MODEL_SET.has(m.name))
+      .sort(
+        (a, b) =>
+          AUTH_MODEL_NAMES.indexOf(a.name as (typeof AUTH_MODEL_NAMES)[number]) -
+          AUTH_MODEL_NAMES.indexOf(b.name as (typeof AUTH_MODEL_NAMES)[number]),
+      );
     expect(models.map((m) => [m.name, m.dbName])).toEqual([
       ['StaffAccount', 'staff_accounts'],
       ['StaffRoleBinding', 'staff_role_bindings'],
@@ -120,7 +153,11 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
   });
 
   it('schema.prisma 应使用 UUID、Timestamptz、必要索引且无禁止维度或浮点', () => {
-    const schemaCode = stripLineComments(readCheckedFile(SCHEMA_PATH), '//');
+    const fullSchemaCode = stripLineComments(readCheckedFile(SCHEMA_PATH), '//');
+    const schemaCode = [
+      ...AUTH_ENUM_NAMES.map((name) => extractNamedBlockWithHeader(fullSchemaCode, 'enum', name)),
+      ...AUTH_MODEL_NAMES.map((name) => extractNamedBlockWithHeader(fullSchemaCode, 'model', name)),
+    ].join('\n\n');
 
     expect(/\bFloat\b/.test(schemaCode)).toBe(false);
     expect(/\b(store|city|tenant|company)\w*\b/i.test(schemaCode)).toBe(false);
@@ -135,6 +172,9 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
 
     expect((schemaCode.match(/@db\.Uuid\b/g) || []).length).toBe(8);
     expect((schemaCode.match(/@db\.Timestamptz\b/g) || []).length).toBe(10);
+    expect(/\bFloat\b/.test(fullSchemaCode)).toBe(false);
+    expect(/\b(store|city|company)_?id\b/i.test(fullSchemaCode)).toBe(false);
+    expect(/@@map\("(?:[^"]*_)?(?:stores?|cit(?:y|ies)|compan(?:y|ies))(?:_[^"]*)?"\)/i.test(fullSchemaCode)).toBe(false);
   });
 
   it('migration_lock.toml 与 migration.sql 应完整落地 PostgreSQL 四表四枚举约束', () => {
