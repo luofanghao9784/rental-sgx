@@ -1,8 +1,8 @@
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { tenantCreateSchema } from './tenant-write.schemas';
+import { cohabitantCreateSchema, cohabitantRemoveQuerySchema, tenantCreateSchema } from './tenant-write.schemas';
 import { TenantWriteService } from './tenant-write.service';
 
 @Controller('api/v1')
@@ -17,5 +17,23 @@ export class TenantWriteController {
   async createTenant(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown) {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.service.createTenant(projectId, tenantCreateSchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
+  @Post('tenants/:tenantId/cohabitants')
+  @HttpCode(201)
+  @RequirePermission('tenant:write')
+  @ProjectScopeSource({ kind: 'TENANT', from: 'params', key: 'tenantId' })
+  async addCohabitant(@Req() req: AuthenticatedRequest, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.service.addCohabitant(tenantId, cohabitantCreateSchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
+  @Delete('tenants/:tenantId/cohabitants/:cohabitantId')
+  @HttpCode(200)
+  @RequirePermission('tenant:write')
+  @ProjectScopeSource({ kind: 'TENANT', from: 'params', key: 'tenantId' })
+  async removeCohabitant(@Req() req: AuthenticatedRequest, @Param('tenantId') tenantId: string, @Param('cohabitantId') cohabitantId: string, @Query() query: Record<string, unknown>) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.service.removeCohabitant(tenantId, cohabitantId, cohabitantRemoveQuerySchema.parse(query).expectedTenantVersion, idempotencyKey, req.actor, req.id);
   }
 }

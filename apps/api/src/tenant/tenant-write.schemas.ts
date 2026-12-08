@@ -61,3 +61,20 @@ export const tenantCreateSchema = z
   .strict();
 
 export type TenantCreateInput = z.infer<typeof tenantCreateSchema>;
+
+export const cohabitantCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(64),
+    idCard: z.string().trim().min(1).max(64),
+    phone: z.string().trim().min(1).max(32),
+    relation: z.string().trim().min(1).max(32),
+    expectedTenantVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export const cohabitantRemoveQuerySchema = z
+  .object({ expectedTenantVersion: z.coerce.number().int().min(0) })
+  .strict();
+
+export type CohabitantCreateInput = z.infer<typeof cohabitantCreateSchema>;
+
