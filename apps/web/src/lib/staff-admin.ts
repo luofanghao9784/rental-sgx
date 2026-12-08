@@ -1,4 +1,10 @@
-import { ApiClientError, apiRequest, generateIdempotencyKey, IDEMPOTENCY_KEY_MIN_LENGTH } from '@/lib/api';
+import {
+  ApiClientError,
+  apiRequest,
+  generateIdempotencyKey,
+  IDEMPOTENCY_KEY_MIN_LENGTH,
+  type ApiSuccessEnvelope,
+} from '@/lib/api';
 
 /**
  * 员工与权限页（/settings/staff）的纯函数与写请求契约。
@@ -357,9 +363,27 @@ export interface UpdateStaffStatusResponse {
   version: number;
 }
 
+/**
+ * 统一响应信封 → 列表视图模型：后端 `GET /api/v1/staff` 的 `data` 是员工数组，
+ * 分页信息在 `meta.pagination`（统一响应包口径）。早期按 `data.items` 解析会在
+ * 真实模式渲染 `items.length` 时抛错（#324）。
+ */
+export function mapStaffListEnvelope(
+  response: ApiSuccessEnvelope<StaffListItem[]>,
+): StaffListResponse {
+  const items = Array.isArray(response.data) ? response.data : [];
+  const pagination = response.meta?.pagination ?? null;
+  return {
+    items,
+    total: pagination?.total ?? items.length,
+    page: pagination?.page ?? 1,
+    pageSize: pagination?.pageSize ?? 20,
+  };
+}
+
 export async function fetchStaffList(query: StaffListQuery = {}): Promise<StaffListResponse> {
-  const response = await apiRequest<StaffListResponse>(buildStaffListPath(query));
-  return response.data;
+  const response = await apiRequest<StaffListItem[]>(buildStaffListPath(query));
+  return mapStaffListEnvelope(response);
 }
 
 export async function createStaff(input: CreateStaffInput): Promise<CreateStaffResponse> {

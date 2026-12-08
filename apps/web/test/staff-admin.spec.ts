@@ -14,6 +14,7 @@ import {
   describeStaffError,
   formatProjectScope,
   generatePassword,
+  mapStaffListEnvelope,
   normalizeRoleCodes,
   resolveStaffAccess,
   roleLabel,
@@ -23,6 +24,7 @@ import {
   validatePassword,
   validateResetPassword,
   validateStatusChange,
+  type StaffListItem,
 } from '@/lib/staff-admin';
 
 function seededRandom(seed: number): (maxExclusive: number) => number {
@@ -292,5 +294,48 @@ describe('员工与权限：错误码中文提示', () => {
     );
     expect(describeStaffError(new TypeError('Failed to fetch'))).toBe('操作失败，请稍后重试');
     expect(describeStaffError(new TypeError('Failed to fetch'), '网络异常')).toBe('网络异常');
+  });
+});
+
+describe('mapStaffListEnvelope（#324 统一信封解析）', () => {
+  const item: StaffListItem = {
+    staffId: '040bb042-73e5-46f3-a60e-1da90c3d350e',
+    username: 'test_accept00001',
+    displayName: '测*********',
+    phone: '132****0001',
+    accountStatus: 'ACTIVE',
+    roles: [{ roleCode: 'LEASING' }],
+    projectScope: { mode: 'ALL_PROJECTS', projectIds: [] },
+    version: 0,
+    createdAt: '2026-12-09T00:00:00.000Z',
+  };
+
+  it('data 数组 + meta.pagination 映射为 items/total/page/pageSize', () => {
+    const mapped = mapStaffListEnvelope({
+      success: true,
+      data: [item],
+      meta: {
+        requestId: 'req-1',
+        timestamp: '2026-12-09T00:00:00.000Z',
+        pagination: { page: 2, pageSize: 20, total: 41 },
+      },
+    });
+    expect(mapped.items).toHaveLength(1);
+    expect(mapped.items[0]?.username).toBe('test_accept00001');
+    expect(mapped.total).toBe(41);
+    expect(mapped.page).toBe(2);
+    expect(mapped.pageSize).toBe(20);
+  });
+
+  it('缺省分页信息时回退数组长度与默认分页', () => {
+    const mapped = mapStaffListEnvelope({
+      success: true,
+      data: [item],
+      meta: { requestId: 'req-2', timestamp: '2026-12-09T00:00:00.000Z', pagination: null },
+    });
+    expect(mapped.items).toHaveLength(1);
+    expect(mapped.total).toBe(1);
+    expect(mapped.page).toBe(1);
+    expect(mapped.pageSize).toBe(20);
   });
 });
