@@ -173,6 +173,7 @@ export const handoverBatchCreateSchema = z
   .object({
     batchNo: z.string().trim().min(1).max(64),
     handoverDate: isoDateSchema,
+    attachmentFileId: z.string().uuid().optional(),
     areaSqm: z
       .string()
       .regex(/^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/, '移交面积必须为最多两位小数的十进制字符串'),

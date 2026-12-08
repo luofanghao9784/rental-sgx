@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
@@ -8,6 +9,7 @@ import { DOOR_LOCK_RULE_ERROR_CODES, resolveDoorLockTransition, type DoorLockSta
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
 import { AuditLogWriter } from '../audit/audit-log.writer';
+import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import type { InternalActorContext } from '../auth/auth.constants';
 import { PgAdvisoryLockAdapter, assertExpectedVersion, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
@@ -225,6 +227,7 @@ export class PropertyWriteService {
     private readonly auditWriter: AuditLogWriter,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
     @Inject(DOOR_LOCK_GATEWAY_PORT) private readonly doorLockGateway: DoorLockGatewayPort,
+    private readonly fileBinding: FileAssetBindingService,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(prisma as unknown as PrismaLikeClient<Prisma.TransactionClient>);
   }
@@ -719,7 +722,8 @@ export class PropertyWriteService {
    * POST /projects/:projectId/handover-batches（RQ-002 §4.6、§6.2、§7 AC-5）：项目级移交批次登记。
    * 锁 ('project_handover_ledger', projectId) 内校验 Project.version CAS、以 addMoney 累计只增不减，
    * 批次插入 + Project.cumulativeHandoverAreaSqm/version 更新 + P-03 审计同事务；面积前后值入快照、money 为 null。
-   * 附件 attachmentFileId 的 P-02 校验待 #169 合入后由后续 PR 补齐，本接口暂不接收该字段（strict 拒绝），避免无校验写入。
+   * 附件 attachmentFileId 必须经 P-02 FileAssetBindingService.assertAndBindFile 在同一事务内校验归属/未抢占/
+   * PROPERTY_ATTACHMENT 业务类型/ACTIVE/CLEAN 后绑定（bizRefId 为预生成批次 id），禁止未校验写入。
    */
   async createHandoverBatch(
     projectId: string,
@@ -758,15 +762,29 @@ export class PropertyWriteService {
           select: { id: true },
         });
         if (duplicated) throw new DomainHttpException(409, 'HANDOVER_BATCH_DUPLICATED', '同项目同移交日期或同批次号已登记');
+        const attachmentFileId = input.attachmentFileId ?? null;
+        // P-02：附件与批次同事务绑定（bizRefId = 预生成批次 id），防盗绑/未校验写入。
+        let batchId: string | undefined;
+        if (attachmentFileId !== null) {
+          batchId = randomUUID();
+          await this.fileBinding.assertAndBindFile(tx.client, {
+            fileId: attachmentFileId,
+            projectId,
+            roomId: null,
+            expectedBizType: 'PROPERTY_ATTACHMENT',
+            bizRefId: batchId,
+          });
+        }
         const batch = await tx.client.projectHandoverBatch
           .create({
             data: {
+              id: batchId,
               projectId,
               batchNo: input.batchNo,
               handoverDate,
               areaSqm: batchAreaSqm,
               cumulativeAreaSqm: nextCumulative,
-              attachmentFileId: null,
+              attachmentFileId,
               operatorId: actor.staffId,
               remark: input.remark ?? null,
             },
@@ -790,6 +808,7 @@ export class PropertyWriteService {
             batchNo: input.batchNo,
             handoverDate: input.handoverDate,
             batchAreaSqm,
+            attachmentFileId,
             projectVersion: project.version + 1,
           },
           money: null,

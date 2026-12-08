@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import type { Prisma } from '@prisma/client';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -1157,7 +1158,7 @@ describe('RQ-002 累计移交建筑面积台账（§4.6、§6.2、§7 AC-5）', 
     expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
   });
 
-  it('未认证 401；跨项目/不存在项目 403 零写入；FINANCE 写 403、读 200；非法日期/JSON number/未知附件字段/vacantDays 400', async () => {
+  it('未认证 401；跨项目/不存在项目 403 零写入；FINANCE 写 403、读 200；非法日期/JSON number/未知字段/vacantDays 400', async () => {
     const unauth = await req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { body: handoverBody(), idempotencyKey: randomUUID() });
     expect(unauth.status).toBe(401);
     const projectB = await prisma.project.create({
@@ -1185,11 +1186,151 @@ describe('RQ-002 累计移交建筑面积台账（§4.6、§6.2、§7 AC-5）', 
     expect(invalidDate.status).toBe(400);
     const numberArea = await postHandover(leasing, handoverBody({ areaSqm: 100 }));
     expect(numberArea.status).toBe(400);
-    const attachment = await postHandover(leasing, handoverBody({ attachmentFileId: randomUUID() }));
+    const attachment = await postHandover(leasing, handoverBody({ attachmentFile: randomUUID() }));
     expect(attachment.status).toBe(400);
     const vacant = await postHandover(leasing, handoverBody({ vacantDays: 3 }));
     expect(vacant.status).toBe(400);
     expect(vacant.body.error?.code).toBe('VACANT_DAYS_READONLY');
+  });
+});
+
+describe('RQ-002 移交批次附件 P-02 绑定与防盗绑（§4.6、§6.2、§7 AC-5）', () => {
+  const attachmentHandoverBody = (overrides: Record<string, unknown> = {}) => ({
+    batchNo: `测试-勿用-附件批次-${randomUUID().slice(0, 8)}`,
+    handoverDate: '2026-12-31',
+    areaSqm: '32015.20',
+    remark: '测试-勿用-带附件移交',
+    expectedVersion: 0,
+    ...overrides,
+  });
+  const postAttachmentHandover = (token: string, body: unknown, idempotencyKey: string = randomUUID()) =>
+    req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { token, body, idempotencyKey });
+  const projectRow = () => prisma.project.findUniqueOrThrow({ where: { id: projectAId } });
+  const createAttachmentFile = (overrides: Partial<Prisma.FileAssetUncheckedCreateInput> = {}) =>
+    prisma.fileAsset.create({
+      data: {
+        projectId: projectAId,
+        roomId: null,
+        bizType: 'PROPERTY_ATTACHMENT',
+        sensitivity: 'GENERAL_ATTACHMENT',
+        originalFilenameCipher: '测试-勿用-cipher',
+        safeDisplayName: '测试-勿用-移交附件.pdf',
+        storageProvider: 'IN_MEMORY',
+        objectKey: `测试-勿用/objects/${randomUUID()}`,
+        mimeType: 'application/pdf',
+        extension: 'pdf',
+        sizeBytes: BigInt(5),
+        sha256: 'b'.repeat(64),
+        encryptionMode: 'SSE_S3',
+        scanStatus: 'CLEAN',
+        lifecycleStatus: 'ACTIVE',
+        uploadedByActorType: 'INTERNAL_STAFF',
+        uploadedByActorId: '测试-勿用-uploader',
+        idempotencyKey: `测试-勿用-idem-${randomUUID()}`,
+        ...overrides,
+      },
+    });
+
+  beforeEach(async () => {
+    await prisma.fileAsset.deleteMany({ where: { projectId: projectAId } });
+  });
+
+  it('携带 CLEAN/ACTIVE 附件：批次与附件同事务绑定 bizRefId，审计 afterSnapshot 落 attachmentFileId', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const file = await createAttachmentFile();
+    const res = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: file.id }));
+    expect(res.status).toBe(201);
+    const data = res.body.data as { batch: { id: string; attachmentFileId: string | null; cumulativeAreaSqm: string }; cumulativeHandoverAreaSqm: string; projectVersion: number };
+    expect(data.batch.attachmentFileId).toBe(file.id);
+    expect(data.batch.cumulativeAreaSqm).toBe('32015.20');
+    const boundFile = await prisma.fileAsset.findUniqueOrThrow({ where: { id: file.id } });
+    expect(boundFile.bizRefId).toBe(data.batch.id);
+    expect(boundFile.version).toBe(1);
+    const audits = await prisma.auditLog.findMany({ where: { actionCode: 'project:handover_area_update', resourceId: projectAId } });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].afterSnapshot).toMatchObject({ attachmentFileId: file.id, batchAreaSqm: '32015.20' });
+    const list = await req('GET', `/api/v1/projects/${projectAId}/handover-batches`, { token });
+    expect(list.status).toBe(200);
+    expect((list.body.data as { items: { attachmentFileId: string | null }[] }).items[0].attachmentFileId).toBe(file.id);
+  });
+
+  it('附件已被其他批次占用：盗绑 409 CONFLICT，批次与项目版本零写入', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const file = await createAttachmentFile();
+    const first = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: file.id }));
+    expect(first.status).toBe(201);
+    const stolen = await postAttachmentHandover(token, attachmentHandoverBody({ batchNo: '测试-勿用-盗绑-01', handoverDate: '2027-01-15', expectedVersion: 1, attachmentFileId: file.id }));
+    expect(stolen.status).toBe(409);
+    expect(stolen.body.error?.code).toBe('CONFLICT');
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
+    expect((await projectRow()).version).toBe(1);
+    const row = await prisma.fileAsset.findUniqueOrThrow({ where: { id: file.id } });
+    expect(row.version).toBe(1);
+  });
+
+  it('附件校验失败一律零写入：扫描未完成 403、业务类型不符 400、不存在或跨项目 403', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const pending = await createAttachmentFile({ scanStatus: 'PENDING_SCAN' });
+    const pendingRes = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: pending.id }));
+    expect(pendingRes.status).toBe(403);
+    expect(pendingRes.body.error?.code).toBe('FILE_SCAN_PENDING');
+    const wrongType = await createAttachmentFile({ bizType: 'CONTRACT_SCAN' });
+    const wrongTypeRes = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: wrongType.id }));
+    expect(wrongTypeRes.status).toBe(400);
+    expect(wrongTypeRes.body.error?.code).toBe('FILE_TYPE_NOT_ALLOWED');
+    const missingRes = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: randomUUID() }));
+    expect(missingRes.status).toBe(403);
+    expect(missingRes.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PB-ATT-${randomUUID().slice(0, 8)}`, name: '测试-勿用-别项目', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-31') } });
+    const crossFile = await createAttachmentFile({ projectId: projectB.id });
+    const crossRes = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: crossFile.id }));
+    expect(crossRes.status).toBe(403);
+    expect(crossRes.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(0);
+    expect((await projectRow()).version).toBe(0);
+  });
+
+  it('attachmentFileId 非 UUID 400 VALIDATION_ERROR；幂等同键重放不重复绑定、同键异载荷 409', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const invalid = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: 'not-a-uuid' }));
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error?.code).toBe('VALIDATION_ERROR');
+    const missingFile = await createAttachmentFile();
+    const missingKey = await req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { token, body: attachmentHandoverBody({ attachmentFileId: missingFile.id }) });
+    expect(missingKey.status).toBe(400);
+    expect(missingKey.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const file = await createAttachmentFile();
+    const key = randomUUID();
+    const body = attachmentHandoverBody({ attachmentFileId: file.id });
+    const first = await postAttachmentHandover(token, body, key);
+    const replay = await postAttachmentHandover(token, body, key);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as { batch: { id: string } }).batch.id).toBe((first.body.data as { batch: { id: string } }).batch.id);
+    expect((await prisma.fileAsset.findUniqueOrThrow({ where: { id: file.id } })).version).toBe(1);
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
+    const otherFile = await createAttachmentFile();
+    const conflict = await postAttachmentHandover(token, attachmentHandoverBody({ attachmentFileId: otherFile.id }), key);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('并发两批次争用同一附件：仅一成一败，附件只绑定成功批次且 version 只升一次', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const file = await createAttachmentFile();
+    const results = await Promise.all([
+      postAttachmentHandover(token, attachmentHandoverBody({ batchNo: '测试-勿用-附件并发-A', handoverDate: '2027-05-01', attachmentFileId: file.id })),
+      postAttachmentHandover(token, attachmentHandoverBody({ batchNo: '测试-勿用-附件并发-B', handoverDate: '2027-05-02', attachmentFileId: file.id })),
+    ]);
+    expect(results.map((item) => item.status).sort()).toEqual([201, 409]);
+    const failed = results.find((item) => item.status === 409);
+    expect(failed?.body.error?.code).toBe('VERSION_CONFLICT');
+    const succeeded = results.find((item) => item.status === 201);
+    const successBatchId = (succeeded?.body.data as { batch: { id: string } }).batch.id;
+    const row = await prisma.fileAsset.findUniqueOrThrow({ where: { id: file.id } });
+    expect(row.bizRefId).toBe(successBatchId);
+    expect(row.version).toBe(1);
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
   });
 });
 
