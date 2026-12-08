@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { AuthModule } from './auth/auth.module';
 import { GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from './common/http-envelope';
 import { PrismaService } from './common/prisma.service';
 import { HealthController } from './health.controller';
 
 @Module({
+  imports: [AuthModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
