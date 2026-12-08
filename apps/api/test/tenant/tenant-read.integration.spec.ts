@@ -65,7 +65,7 @@ let householdCoverFileId = '';
 let initialReviewOpinion = '';
 let tenantCrossProjectId = '';
 
-async function req(method: 'GET' | 'POST' | 'DELETE', url: string, opts?:  { token?: string; body?: unknown; headers?: Record<string, string> }) {
+async function req(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, opts?:  { token?: string; body?: unknown; headers?: Record<string, string> }) {
   const headers: Record<string, string> = { ...opts?.headers };
   if (opts?.token) headers.authorization = 'Bearer ' + opts.token;
   if (opts?.body !== undefined) headers['content-type'] = 'application/json';
@@ -524,6 +524,111 @@ describe('同住人增删写接口（真 PG 集成）', () => {
     const badDelete = await req('DELETE', cohabitantUrl(tenantInitialId) + '/' + randomUUID(), { token: leasing, headers: writeHeaders() });
     expect(badDelete.status).toBe(400);
     expect(badDelete.body.error?.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+const patchUrl = (tenantId: string) => '/api/v1/tenants/' + tenantId;
+async function patchBody(overrides: Record<string, unknown> = {}) {
+  return { workCity: '贵阳', materials: materialInput(await createMaterialFiles(projectAId)), expectedVersion: 0, ...overrides };
+}
+
+describe('租客资料更新写接口（真 PG 集成）', () => {
+  it('PENDING_INITIAL 下更新资料、材料与家庭标识返回最新脱敏详情并写审计', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const files = await createMaterialFiles(projectAId);
+    const body = {
+      archiveLabel: '测试-勿用-改档', name: '测试-勿用-钱七', idCard: '110101198801011234', phone: '13900139009', gender: '女',
+      birthDate: '1987-01-01', householdKey: '110101196001011234', workCity: '贵阳',
+      emergencyContact: { name: '测试-勿用-紧急联系人', phone: '13900139008', relation: '配偶' },
+      materials: materialInput(files), expectedVersion: 0,
+    };
+    const res = await req('PATCH', patchUrl(tenantInitialId), { token, body, headers: writeHeaders() });
+    expect(res.status).toBe(200);
+    const detail = res.body.data as DetailItem;
+    expect(detail).toMatchObject({
+      archiveLabel: '测试-勿用-改档', version: 1, stage: 'PENDING_INITIAL', birthDate: '1987-01-01',
+      masked: { name: maskName('测试-勿用-钱七'), idCard: maskIdCard('110101198801011234'), phone: maskPhone('13900139009') },
+      emergencyContactMasked: { name: maskName('测试-勿用-紧急联系人'), phone: maskPhone('13900139008'), relation: '配偶' },
+      householdOccupancy: { hasActiveLease: true, activeContractIds: [activeContractId] },
+    });
+    expect([...detail.materials].sort((a, b) => a.materialType.localeCompare(b.materialType))).toEqual(
+      [...MATERIAL_TYPES].sort().map((materialType) => ({ materialType, fileId: files[materialType], fileBizType: MATERIAL_BIZ_TYPE[materialType], sealVerified: true })),
+    );
+    expect(await prisma.tenant.findUnique({ where: { id: tenantInitialId }, select: { version: true } })).toEqual({ version: 1 });
+    expect(await prisma.tenantMaterial.count({ where: { tenantRefId: tenantInitialId } })).toBe(6);
+    const registry = await prisma.identityCardRegistry.findMany({ where: { holderType: 'TENANT', tenantRefId: tenantInitialId } });
+    expect(registry).toHaveLength(1);
+    expect(registry[0]?.idCardBlindIndex).toBe(blindIndexPii('110101198801011234'));
+    const audit = await prisma.auditLog.findFirst({ where: { actionCode: 'tenant:update', resourceId: tenantInitialId } });
+    expect(audit?.projectId).toBe(projectAId);
+    expect(audit?.amountBefore).toBeNull();
+    expect(audit?.beforeSnapshot).toEqual({
+      tenantId: tenantInitialId, archiveLabel: '测试-勿用-张三', stage: 'PENDING_INITIAL',
+      masked: { name: maskName('测试-勿用-张三'), idCard: maskIdCard('测试-勿用-110101199001011234'), phone: maskPhone('13800138000') },
+      materialTypes: ['ID_CARD_FRONT', 'HOUSEHOLD_COVER'],
+    });
+    expect(audit?.afterSnapshot).toEqual({
+      tenantId: tenantInitialId, archiveLabel: '测试-勿用-改档', stage: 'PENDING_INITIAL',
+      masked: { name: maskName('测试-勿用-钱七'), idCard: maskIdCard('110101198801011234'), phone: maskPhone('13900139009') },
+      materialTypes: [...MATERIAL_TYPES], tenantVersion: 1,
+    });
+  });
+
+  it('全量复核不通过时整事务回滚，超龄/非贵阳/缺材料/脱敏/过期版本分别报错且边界年龄可更新', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const age = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ birthDate: '1975-12-08' }), headers: writeHeaders() });
+    expect(age.status).toBe(422);
+    expect(age.body.error?.code).toBe('TENANT_AGE_EXCEEDED');
+    const work = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ workCity: '上海' }), headers: writeHeaders() });
+    expect(work.status).toBe(422);
+    expect(work.body.error?.code).toBe('WORK_CITY_INVALID');
+    const missing = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ materials: [] }), headers: writeHeaders() });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('MATERIAL_INCOMPLETE');
+    const masked = await req('PATCH', patchUrl(tenantInitialId), { token, body: { expectedVersion: 0, name: '测*******' }, headers: writeHeaders() });
+    expect(masked.status).toBe(400);
+    expect(masked.body.error?.code).toBe('MASKED_VALUE_WRITE_FORBIDDEN');
+    const stale = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ expectedVersion: 9, archiveLabel: '测试-勿用-过期版本' }), headers: writeHeaders() });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('CONFLICT');
+    expect(await prisma.tenant.findUnique({ where: { id: tenantInitialId }, select: { archiveLabel: true, birthDate: true, workCity: true, version: true } }))
+      .toEqual({ archiveLabel: '测试-勿用-张三', birthDate: new Date('1990-01-01'), workCity: 'HANGZHOU', version: 0 });
+    expect(await prisma.tenantMaterial.count({ where: { tenantRefId: tenantInitialId } })).toBe(2);
+    const boundary = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ archiveLabel: '测试-勿用-复核通过', birthDate: '1976-12-08' }), headers: writeHeaders() });
+    expect(boundary.status).toBe(200);
+    expect((boundary.body.data as DetailItem).version).toBe(1);
+  });
+
+  it('阶段、跨项目、权限、证件号与家庭占用校验分别返回 409/403/400 且不落库', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const finalized = await req('PATCH', patchUrl(tenantFinalId), { token, body: { archiveLabel: '测试-勿用-终审改', expectedVersion: 0 }, headers: writeHeaders() });
+    expect(finalized.status).toBe(409);
+    expect(finalized.body.error?.code).toBe('REVIEW_ORDER_INVALID');
+    const cross = await req('PATCH', patchUrl(tenantCrossProjectId), { token, body: await patchBody(), headers: writeHeaders() });
+    const missingTenant = await req('PATCH', patchUrl(randomUUID()), { token, body: await patchBody(), headers: writeHeaders() });
+    expect(cross.status).toBe(403);
+    expect(missingTenant.status).toBe(403);
+    expect(cross.body.error).toEqual(missingTenant.body.error);
+    const finance = await createAndLogin(['FINANCE'], [projectAId]);
+    const denied = await req('PATCH', patchUrl(tenantInitialId), { token: finance, body: await patchBody(), headers: writeHeaders() });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauthorized = await req('PATCH', patchUrl(tenantInitialId), { body: await patchBody(), headers: writeHeaders() });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.data).toBeUndefined();
+    const unknown = await req('PATCH', patchUrl(tenantInitialId), { token, body: { expectedVersion: 0, unknownField: '测试-勿用' }, headers: writeHeaders() });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error?.code).toBe('VALIDATION_ERROR');
+    await prisma.identityCardRegistry.create({ data: { projectId: projectBId, idCardBlindIndex: blindIndexPii('110101198901011234'), holderType: 'TENANT', holderId: tenantCrossProjectId, tenantRefId: tenantCrossProjectId } });
+    const duplicated = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ idCard: '110101198901011234' }), headers: writeHeaders() });
+    expect(duplicated.status).toBe(409);
+    expect(duplicated.body.error?.code).toBe('TENANT_ID_DUPLICATED');
+    const occupiedHousehold = await prisma.tenantHousehold.create({ data: { projectId: projectAId, householdKeyCipher: encryptPii('测试-勿用-占用户'), householdBlindIndex: blindIndexPii('110101196101011234') } });
+    await createTenant({ projectId: projectAId, householdId: occupiedHousehold.id, label: '测试-勿用-占用户租客', stage: 'PENDING_FINAL', index: 40 });
+    const occupied = await req('PATCH', patchUrl(tenantInitialId), { token, body: await patchBody({ householdKey: '110101196101011234' }), headers: writeHeaders() });
+    expect(occupied.status).toBe(409);
+    expect(occupied.body.error?.code).toBe('HOUSEHOLD_ALREADY_HAS_ROOM');
+    expect(await prisma.tenant.findUnique({ where: { id: tenantInitialId }, select: { version: true } })).toEqual({ version: 0 });
   });
 });
 

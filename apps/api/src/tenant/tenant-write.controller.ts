@@ -1,8 +1,8 @@
-import { Body, Controller, Delete, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { cohabitantCreateSchema, cohabitantRemoveQuerySchema, tenantCreateSchema } from './tenant-write.schemas';
+import { cohabitantCreateSchema, cohabitantRemoveQuerySchema, tenantCreateSchema, tenantPatchSchema } from './tenant-write.schemas';
 import { TenantWriteService } from './tenant-write.service';
 
 @Controller('api/v1')
@@ -26,6 +26,15 @@ export class TenantWriteController {
   async addCohabitant(@Req() req: AuthenticatedRequest, @Param('tenantId') tenantId: string, @Body() body: unknown) {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.service.addCohabitant(tenantId, cohabitantCreateSchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
+  @Patch('tenants/:tenantId')
+  @HttpCode(200)
+  @RequirePermission('tenant:write')
+  @ProjectScopeSource({ kind: 'TENANT', from: 'params', key: 'tenantId' })
+  async updateTenant(@Req() req: AuthenticatedRequest, @Param('tenantId') tenantId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.service.updateTenant(tenantId, tenantPatchSchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 
   @Delete('tenants/:tenantId/cohabitants/:cohabitantId')

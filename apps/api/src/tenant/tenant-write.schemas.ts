@@ -78,3 +78,12 @@ export const cohabitantRemoveQuerySchema = z
 
 export type CohabitantCreateInput = z.infer<typeof cohabitantCreateSchema>;
 
+/** RQ-005 §6.1 PATCH：仅 PENDING_INITIAL 可改核心资料/材料清单/家庭标识/证件号，字段全部可选 + expectedVersion。 */
+export const tenantPatchSchema = tenantCreateSchema
+  .omit({ cohabitants: true })
+  .partial()
+  .extend({ expectedVersion: z.number().int().min(0) })
+  .strict();
+
+export type TenantPatchInput = z.infer<typeof tenantPatchSchema>;
+
