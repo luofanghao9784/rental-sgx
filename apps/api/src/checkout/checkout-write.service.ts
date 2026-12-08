@@ -66,7 +66,7 @@ export class CheckoutWriteService {
   ): Promise<CheckoutApplicationPayload> {
     const actor = requireInternalActor(actorInput);
     const contract = await this.prisma.contract.findUnique({ where: { id: contractId }, select: CONTRACT_APPLY_SELECT });
-    if (!contract) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '无权访问该合同');
+    if (!contract) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '无权访问该项目合同');
     assertProjectVisible(actor, contract.projectId);
     if (contract.status !== 'ACTIVE') throw new DomainHttpException(409, 'CONTRACT_TERMINATED', '合同当前状态 ' + contract.status + ' 不允许退租');
     const trigger = await this.prisma.checkoutTriggerRecord.findUnique({ where: { contractId }, select: TRIGGER_APPLY_SELECT });
