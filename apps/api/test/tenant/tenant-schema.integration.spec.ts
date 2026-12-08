@@ -190,10 +190,15 @@ describe('RQ-005 租客材料/审核/盲索引增量迁移真 PG 约束（§5.1 
     for (const forbidden of ['store_id', 'city_id', 'company_id', 'organization_id']) {
       expect(columnNames).not.toContain(forbidden);
     }
-    const fileForeignKeyCount = await client.$queryRawUnsafe<{ count: number }[]>(
-      "SELECT COUNT(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE c.contype = 'f' AND t.relnamespace = current_schema()::regnamespace AND c.confrelid = (SELECT oid FROM pg_class WHERE relname = 'file_assets' AND relnamespace = current_schema()::regnamespace)",
+    const materialForeignKeys = await client.$queryRawUnsafe<{ count: number }[]>(
+      "SELECT COUNT(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE c.contype = 'f' AND t.relnamespace = current_schema()::regnamespace AND t.relname = 'tenant_materials'",
     );
-    expect(fileForeignKeyCount[0]?.count).toBe(0);
+    // tenant_materials 只有 projects 与 tenants 两条外键，file_id 不建跨域外键（Spec 仅要求 UUID UNIQUE 引用）。
+    expect(materialForeignKeys[0]?.count).toBe(2);
+    const materialFileForeignKey = await client.$queryRawUnsafe<{ count: number }[]>(
+      "SELECT COUNT(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE c.contype = 'f' AND t.relnamespace = current_schema()::regnamespace AND t.relname = 'tenant_materials' AND c.confrelid = (SELECT oid FROM pg_class WHERE relname = 'file_assets' AND relnamespace = current_schema()::regnamespace)",
+    );
+    expect(materialFileForeignKey[0]?.count).toBe(0);
     const indexes = await client.$queryRawUnsafe<IndexRow[]>(
       "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname IN ('tenant_households_project_id_household_blind_index_key', 'tenant_cohabitants_project_id_id_card_blind_index_key', 'tenant_materials_file_id_key', 'identity_card_registries_id_card_blind_index_key', 'tenant_review_records_tenant_ref_id_reviewed_at_idx')",
     );
