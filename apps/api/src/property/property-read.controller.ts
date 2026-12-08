@@ -41,4 +41,11 @@ export class PropertyReadController {
   getRoom(@Param('roomId') roomId: string, @Query() query: Record<string, unknown>) {
     return this.service.getRoomDetail(roomId, roomDetailQuerySchema.parse(query).today);
   }
+
+  @Get('projects/:projectId/handover-batches')
+  @RequirePermission('room:read')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  listHandoverBatches(@Param('projectId') projectId: string) {
+    return this.service.listHandoverBatches(projectId);
+  }
 }

@@ -1031,3 +1031,165 @@ describe('RQ-002 智能门锁开通/收回（§4.4、§6.2、§7 AC-3）', () =>
   });
 });
 
+describe('RQ-002 累计移交建筑面积台账（§4.6、§6.2、§7 AC-5）', () => {
+  const handoverBody = (overrides: Record<string, unknown> = {}) => ({
+    batchNo: `测试-勿用-批次-${randomUUID().slice(0, 8)}`,
+    handoverDate: '2026-12-31',
+    areaSqm: '32015.20',
+    remark: '测试-勿用-首批移交',
+    expectedVersion: 0,
+    ...overrides,
+  });
+  const postHandover = (token: string, body: unknown, idempotencyKey: string = randomUUID()) =>
+    req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { token, body, idempotencyKey });
+  const getHandover = (token: string) => req('GET', `/api/v1/projects/${projectAId}/handover-batches`, { token });
+  const projectRow = () => prisma.project.findUniqueOrThrow({ where: { id: projectAId } });
+
+  it('首批 32015.20 ㎡ 登记：累计面积=批次累计=协议面积且三字段独立，同事务写 project:handover_area_update 审计', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const res = await postHandover(token, handoverBody());
+    expect(res.status).toBe(201);
+    const data = res.body.data as { batch: Record<string, unknown>; cumulativeHandoverAreaSqm: string; projectVersion: number };
+    expect(data.cumulativeHandoverAreaSqm).toBe('32015.20');
+    expect(data.projectVersion).toBe(1);
+    expect(data.batch).toMatchObject({
+      projectId: projectAId,
+      handoverDate: '2026-12-31',
+      areaSqm: '32015.20',
+      cumulativeAreaSqm: '32015.20',
+      attachmentFileId: null,
+      remark: '测试-勿用-首批移交',
+    });
+    const project = await projectRow();
+    expect(project.cumulativeHandoverAreaSqm.toFixed(2)).toBe('32015.20');
+    expect(project.version).toBe(1);
+    const audits = await prisma.auditLog.findMany({ where: { actionCode: 'project:handover_area_update', resourceId: projectAId } });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].resourceType).toBe('PROJECT');
+    expect(audits[0].projectId).toBe(projectAId);
+    expect(audits[0].amountBefore).toBeNull();
+    expect(audits[0].amountAfter).toBeNull();
+    expect(audits[0].afterSnapshot).toMatchObject({ cumulativeHandoverAreaSqm: '32015.20', batchAreaSqm: '32015.20', projectVersion: 1 });
+    expect(audits[0].beforeSnapshot).toMatchObject({ cumulativeHandoverAreaSqm: '0.00', projectVersion: 0 });
+    const detail = await req('GET', `/api/v1/projects/${projectAId}`, { token });
+    expect(detail.body.data).toMatchObject({ contractedAreaSqm: '32015.20', cumulativeHandoverAreaSqm: '32015.20', roomAreaSumSqm: '0.00' });
+  });
+
+  it('0.00 空批次累计面积保持不变，台账按移交日期升序返回明细', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const first = await postHandover(token, handoverBody());
+    expect(first.status).toBe(201);
+    const second = await postHandover(token, handoverBody({ batchNo: '测试-勿用-空批次-01', handoverDate: '2027-01-15', areaSqm: '0.00', expectedVersion: 1, remark: '测试-勿用-空批次' }));
+    expect(second.status).toBe(201);
+    expect((second.body.data as { cumulativeHandoverAreaSqm: string }).cumulativeHandoverAreaSqm).toBe('32015.20');
+    const project = await projectRow();
+    expect(project.cumulativeHandoverAreaSqm.toFixed(2)).toBe('32015.20');
+    expect(project.version).toBe(2);
+    const list = await getHandover(token);
+    expect(list.status).toBe(200);
+    const data = list.body.data as { total: number; cumulativeHandoverAreaSqm: string; projectVersion: number; items: { handoverDate: string; areaSqm: string; cumulativeAreaSqm: string }[] };
+    expect(data.total).toBe(2);
+    expect(data.cumulativeHandoverAreaSqm).toBe('32015.20');
+    expect(data.projectVersion).toBe(2);
+    expect(data.items.map((item) => item.handoverDate)).toEqual(['2026-12-31', '2027-01-15']);
+    expect(data.items[1]).toMatchObject({ areaSqm: '0.00', cumulativeAreaSqm: '32015.20' });
+  });
+
+  it('负面积 400 HANDOVER_AREA_NEGATIVE；同移交日期/同批次号重复 409 HANDOVER_BATCH_DUPLICATED；均零写入', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const createdBody = handoverBody();
+    const created = await postHandover(token, createdBody);
+    expect(created.status).toBe(201);
+    const negative = await postHandover(token, handoverBody({ areaSqm: '-1.00', expectedVersion: 1, batchNo: '测试-勿用-负面积-01', handoverDate: '2027-02-01' }));
+    expect(negative.status).toBe(400);
+    expect(negative.body.error?.code).toBe('HANDOVER_AREA_NEGATIVE');
+    const sameDate = await postHandover(token, handoverBody({ expectedVersion: 1 }));
+    expect(sameDate.status).toBe(409);
+    expect(sameDate.body.error?.code).toBe('HANDOVER_BATCH_DUPLICATED');
+    const sameBatchNo = await postHandover(token, { ...handoverBody({ handoverDate: '2027-03-01', expectedVersion: 1 }), batchNo: createdBody.batchNo });
+    expect(sameBatchNo.status).toBe(409);
+    expect(sameBatchNo.body.error?.code).toBe('HANDOVER_BATCH_DUPLICATED');
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
+    expect((await projectRow()).version).toBe(1);
+  });
+
+  it('幂等键缺失/过短 400；同键重放同批次不重复累计；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const body = handoverBody();
+    const missing = await req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { token, body });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const short = await postHandover(token, body, 'short-key');
+    expect(short.status).toBe(400);
+    expect(short.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    const key = randomUUID();
+    const first = await postHandover(token, body, key);
+    const replay = await postHandover(token, body, key);
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as { batch: { id: string } }).batch.id).toBe((first.body.data as { batch: { id: string } }).batch.id);
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
+    expect((await projectRow()).version).toBe(1);
+    const conflict = await postHandover(token, handoverBody({ areaSqm: '100.00' }), key);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('陈旧 expectedVersion 409 VERSION_CONFLICT；并发登记同项目仅一成一败且累计只增一次', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const first = await postHandover(token, handoverBody({ areaSqm: '100.00' }));
+    expect(first.status).toBe(201);
+    const stale = await postHandover(token, handoverBody({ batchNo: '测试-勿用-陈旧-01', handoverDate: '2027-04-01', areaSqm: '100.00' }));
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('VERSION_CONFLICT');
+    await prisma.projectHandoverBatch.deleteMany({ where: { projectId: projectAId } });
+    await prisma.project.update({ where: { id: projectAId }, data: { cumulativeHandoverAreaSqm: '0.00', version: 0 } });
+    const results = await Promise.all([
+      postHandover(token, handoverBody({ batchNo: '测试-勿用-并发-A', handoverDate: '2027-05-01', areaSqm: '200.00', expectedVersion: 0 })),
+      postHandover(token, handoverBody({ batchNo: '测试-勿用-并发-B', handoverDate: '2027-05-02', areaSqm: '200.00', expectedVersion: 0 })),
+    ]);
+    expect(results.map((item) => item.status).sort()).toEqual([201, 409]);
+    const failed = results.find((item) => item.status === 409);
+    expect(failed?.body.error?.code).toBe('VERSION_CONFLICT');
+    const project = await projectRow();
+    expect(project.cumulativeHandoverAreaSqm.toFixed(2)).toBe('200.00');
+    expect(project.version).toBe(1);
+    expect(await prisma.projectHandoverBatch.count({ where: { projectId: projectAId } })).toBe(1);
+  });
+
+  it('未认证 401；跨项目/不存在项目 403 零写入；FINANCE 写 403、读 200；非法日期/JSON number/未知附件字段/vacantDays 400', async () => {
+    const unauth = await req('POST', `/api/v1/projects/${projectAId}/handover-batches`, { body: handoverBody(), idempotencyKey: randomUUID() });
+    expect(unauth.status).toBe(401);
+    const projectB = await prisma.project.create({
+      data: { code: `测试-勿用-PB-HO-${randomUUID().slice(0, 8)}`, name: '测试-勿用-别项目', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-31') },
+    });
+    const assigned = await createAndLogin(['LEASING'], [projectB.id], 'ASSIGNED_PROJECTS');
+    const cross = await postHandover(assigned, handoverBody());
+    expect(cross.status).toBe(403);
+    expect(cross.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(cross.body.data).toBeUndefined();
+    expect((await projectRow()).version).toBe(0);
+    const missing = await req('POST', `/api/v1/projects/${randomUUID()}/handover-batches`, { token: assigned, body: handoverBody(), idempotencyKey: randomUUID() });
+    expect(missing.status).toBe(403);
+    expect(missing.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const finance = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const financeWrite = await postHandover(finance, handoverBody());
+    expect(financeWrite.status).toBe(403);
+    expect(financeWrite.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const financeRead = await getHandover(finance);
+    expect(financeRead.status).toBe(200);
+    const crossRead = await getHandover(assigned);
+    expect(crossRead.status).toBe(403);
+    const leasing = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const invalidDate = await postHandover(leasing, handoverBody({ handoverDate: '2026-02-30' }));
+    expect(invalidDate.status).toBe(400);
+    const numberArea = await postHandover(leasing, handoverBody({ areaSqm: 100 }));
+    expect(numberArea.status).toBe(400);
+    const attachment = await postHandover(leasing, handoverBody({ attachmentFileId: randomUUID() }));
+    expect(attachment.status).toBe(400);
+    const vacant = await postHandover(leasing, handoverBody({ vacantDays: 3 }));
+    expect(vacant.status).toBe(400);
+    expect(vacant.body.error?.code).toBe('VACANT_DAYS_READONLY');
+  });
+});
+

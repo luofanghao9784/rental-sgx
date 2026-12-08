@@ -127,4 +127,34 @@ export class PropertyReadService {
       tenantSummary: null,
     };
   }
+
+  // RQ-002 §6.2 GET /projects/:projectId/handover-batches：批次明细 + 最新累计移交面积与项目版本（只读投影）。
+  async listHandoverBatches(projectId: string) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true, cumulativeHandoverAreaSqm: true, version: true },
+    });
+    if (!project) throw new DomainHttpException(404, 'PROJECT_NOT_FOUND', '项目不存在');
+    const batches = await this.prisma.projectHandoverBatch.findMany({
+      where: { projectId },
+      orderBy: [{ handoverDate: 'asc' }, { createdAt: 'asc' }],
+    });
+    return {
+      projectId,
+      cumulativeHandoverAreaSqm: toMoneyStr(project.cumulativeHandoverAreaSqm),
+      projectVersion: project.version,
+      total: batches.length,
+      items: batches.map((batch) => ({
+        id: batch.id,
+        batchNo: batch.batchNo,
+        handoverDate: dateOnly(batch.handoverDate),
+        areaSqm: toMoneyStr(batch.areaSqm),
+        cumulativeAreaSqm: toMoneyStr(batch.cumulativeAreaSqm),
+        attachmentFileId: batch.attachmentFileId,
+        operatorId: batch.operatorId,
+        remark: batch.remark,
+        createdAt: batch.createdAt.toISOString(),
+      })),
+    };
+  }
 }

@@ -168,3 +168,17 @@ export const doorLockActionSchema = z
   .strict();
 
 export type DoorLockActionBody = z.infer<typeof doorLockActionSchema>;
+/** POST /projects/:projectId/handover-batches（RQ-002 §4.6、§6.2）：批次面积 Decimal(14,2) 非负由业务层校验（负数 400 HANDOVER_AREA_NEGATIVE）。 */
+export const handoverBatchCreateSchema = z
+  .object({
+    batchNo: z.string().trim().min(1).max(64),
+    handoverDate: isoDateSchema,
+    areaSqm: z
+      .string()
+      .regex(/^-?(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/, '移交面积必须为最多两位小数的十进制字符串'),
+    remark: z.string().trim().max(200).optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type HandoverBatchCreateInput = z.infer<typeof handoverBatchCreateSchema>;
