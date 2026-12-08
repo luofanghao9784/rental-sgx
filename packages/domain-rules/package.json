@@ -109,6 +109,10 @@
       "types": "./src/broadband-rules.ts",
       "require": "./dist/broadband-rules.js",
       "default": "./src/broadband-rules.ts"
+    },
+    "./door-lock-rules": {
+      "types": "./src/door-lock-rules.ts",
+      "default": "./src/door-lock-rules.ts"
     }
   },
   "scripts": {
