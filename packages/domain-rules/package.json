@@ -40,6 +40,10 @@
     "./masking-guard": {
       "types": "./src/masking-guard.ts",
       "default": "./src/masking-guard.ts"
+    },
+    "./tenant-eligibility": {
+      "types": "./src/tenant-eligibility.ts",
+      "default": "./src/tenant-eligibility.ts"
     }
   },
   "scripts": {
