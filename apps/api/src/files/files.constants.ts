@@ -5,6 +5,10 @@ export const FILES_OBJECT_STORAGE_PORT = Symbol('FILES_OBJECT_STORAGE_PORT');
 export const FILES_VIRUS_SCANNER_PORT = Symbol('FILES_VIRUS_SCANNER_PORT');
 export const FILES_POLICY_CONFIG = Symbol('FILES_POLICY_CONFIG');
 export const FILES_CAPABILITY_SWITCHES = Symbol('FILES_CAPABILITY_SWITCHES');
+export const FILES_STREAM_TOKEN_SECRET = Symbol('FILES_STREAM_TOKEN_SECRET');
+
+/** 本地/CI 默认签名密钥；生产必须通过环境变量 FILES_STREAM_TOKEN_SECRET 注入。 */
+export const FILES_DEV_STREAM_TOKEN_SECRET = 'sgx-dev-files-stream-token-secret-change-me';
 
 export interface FileCapabilitySwitches {
   /** #26 决策已定默认口径：委托方默认不可查看证件原件；TBD-FILE-08 拍板前保持 false。 */

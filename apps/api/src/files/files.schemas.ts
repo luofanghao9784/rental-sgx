@@ -52,6 +52,9 @@ export const DownloadUrlResponseSchema = z.object({
 });
 export type DownloadUrl = z.infer<typeof DownloadUrlResponseSchema>;
 
+/** GET download-url 的可选交付模式（TBD-FILE-02 兼容两种模式）：缺省 SIGNED_URL。 */
+export const DownloadModeQuerySchema = z.object({ mode: z.enum(['SIGNED_URL', 'CONTROLLED_STREAM']).optional() });
+
 /** POST /api/v1/files/:fileId/scan-result 请求体（病毒扫描内部回调，P-02 §5.2）。 */
 export const ScanResultBodySchema = z
   .object({

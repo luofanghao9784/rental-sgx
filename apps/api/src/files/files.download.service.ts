@@ -9,8 +9,9 @@ import { PrismaService } from '../common/prisma.service';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { assertFileDownloadable, computeSignedUrlExpiresAt } from '../file-storage/file-policy';
 import type { FileStoragePolicyConfig, ObjectStoragePort } from '../file-storage/ports';
-import { FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG } from './files.constants';
+import { FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_STREAM_TOKEN_SECRET } from './files.constants';
 import type { DownloadUrl, FileAssetMetadata } from './files.schemas';
+import { signStreamToken, verifyStreamToken } from './files.signed-token';
 
 /** 下载鉴权链上下文：actor 已由 SharedStaffAndEntrustAuthGuard 注入，projectId 已过 ProjectScopeGuard。 */
 export interface FileDownloadContext {
@@ -18,6 +19,15 @@ export interface FileDownloadContext {
   projectId: string;
   actor: UnifiedActorContext;
   requestId: string;
+}
+
+export type DownloadAccessMode = 'SIGNED_URL' | 'CONTROLLED_STREAM';
+
+/** 受控流交付结果：流本身 + 下载响应头信息。 */
+export interface OpenedFileStream {
+  readonly stream: NodeJS.ReadableStream;
+  readonly safeDisplayName: string;
+  readonly mimeType: string;
 }
 
 /**
@@ -32,6 +42,7 @@ export class FilesDownloadService {
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
     @Inject(FILES_OBJECT_STORAGE_PORT) private readonly storage: ObjectStoragePort,
     @Inject(FILES_POLICY_CONFIG) private readonly policyConfig: FileStoragePolicyConfig,
+    @Inject(FILES_STREAM_TOKEN_SECRET) private readonly streamTokenSecret: string,
     private readonly audit: AuditLogWriter,
   ) {}
 
@@ -42,11 +53,17 @@ export class FilesDownloadService {
     return toFileAssetMetadata(file);
   }
 
-  async createDownloadUrl(context: FileDownloadContext): Promise<DownloadUrl> {
+  async createDownloadUrl(context: FileDownloadContext, accessMode: DownloadAccessMode = 'SIGNED_URL'): Promise<DownloadUrl> {
     const file = await this.requireScopedFile(context);
     assertSensitivityPermission(file, context.actor);
     assertFileDownloadable(file.scanStatus, file.lifecycleStatus);
     const actionCode = file.sensitivity === 'ORIGINAL_DOCUMENT' ? 'document:view_original' : 'file:download';
+    if (accessMode === 'CONTROLLED_STREAM') {
+      const ttlSeconds = this.policyConfig.signedUrlTtlSeconds[file.sensitivity];
+      const { issuedAt, expiresAt } = computeSignedUrlExpiresAt(this.clock, ttlSeconds);
+      const token = signStreamToken({ fileId: file.id, actionCode, actorType: context.actor.actorType, actorId: context.actor.actorId, issuedAtMs: issuedAt.getTime(), expiresAtMs: expiresAt.getTime() }, this.streamTokenSecret);
+      return { fileId: file.id, downloadUrl: `/api/v1/files/stream/${token}`, expiresAt: expiresAt.toISOString(), accessMode: 'CONTROLLED_STREAM' };
+    }
     await this.audit.recordReadAccess({
       actor: await this.buildAuditActor(context.actor),
       actionCode,
@@ -66,6 +83,34 @@ export class FilesDownloadService {
       contentDisposition: `attachment; filename="${file.safeDisplayName}"`,
     });
     return { fileId: file.id, downloadUrl, expiresAt: expiresAt.toISOString(), accessMode: 'SIGNED_URL' };
+  }
+
+  /** @Public() 受控流的第 7~8 步：验签 -> 实时复核 CLEAN/ACTIVE -> 读审计 -> 返回对象流（任意异常禁 404）。 */
+  async openStream(signedToken: string, requestId: string): Promise<OpenedFileStream> {
+    const payload = verifyStreamToken(signedToken, this.streamTokenSecret, this.clock.now().getTime());
+    const file = await this.prisma.fileAsset.findFirst({ where: { id: payload.fileId } });
+    if (!file || file.lifecycleStatus !== 'ACTIVE') throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权访问该文件');
+    assertFileDownloadable(file.scanStatus, file.lifecycleStatus);
+    await this.audit.recordReadAccess({
+      actor: await this.buildTokenAuditActor(payload.actorType, payload.actorId),
+      actionCode: payload.actionCode,
+      resourceType: 'FILE_ASSET',
+      resourceId: file.id,
+      projectId: file.projectId,
+      roomId: file.roomId,
+      money: null,
+      requestId,
+      outcome: 'SUCCESS',
+    });
+    const stream = await this.storage.getObjectStream(file.objectKey);
+    return { stream, safeDisplayName: file.safeDisplayName, mimeType: file.mimeType };
+  }
+
+  /** 受控流审计 actor：令牌只携带 actorType/actorId，姓名仍由服务端查库并交 AuditLogWriter 脱敏。 */
+  private async buildTokenAuditActor(actorType: 'INTERNAL_STAFF' | 'EXTERNAL_SUBJECT', actorId: string) {
+    if (actorType !== 'INTERNAL_STAFF') return { actorType, actorId, actorName: '委托方', actorRoles: [] as string[] };
+    const staff = await this.prisma.staffAccount.findUnique({ where: { id: actorId }, select: { nameCipher: true } });
+    return { actorType, actorId, actorName: staff ? decryptPii(staff.nameCipher) : '', actorRoles: [] as string[] };
   }
 
   /** 第 4 步限域查库：按 (id, projectId) 查询，缺失或已软删/归档/清理统一 404 FILE_NOT_FOUND。 */
