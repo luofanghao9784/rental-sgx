@@ -107,3 +107,34 @@ export function parseAuditExportBody(input: unknown): ParsedAuditExportBody {
   const { reason, ...filters } = result.data;
   return { filters, reason };
 }
+
+/** seqNo 入参：bigint / 安全整数 / 十进制字符串，统一归一化为 bigint（AC-5 完整性校验范围）。 */
+const seqNoSchema = z
+  .union([z.bigint(), z.number().int().safe(), z.string().regex(/^(?:0|[1-9]\d*)$/, 'seqNo 必须为非负十进制整数')])
+  .transform((value) => (typeof value === 'bigint' ? value : BigInt(value)))
+  .refine((value) => value >= 0n, 'seqNo 必须为非负整数');
+
+const auditVerifyBodySchema = z
+  .object({
+    chainScopeKey: z.string().trim().min(1, 'chainScopeKey 不能为空').max(200, 'chainScopeKey 过长').optional(),
+    fromSeqNo: seqNoSchema.optional(),
+    toSeqNo: seqNoSchema.optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.fromSeqNo !== undefined && value.toSeqNo !== undefined && value.fromSeqNo > value.toSeqNo) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['toSeqNo'], message: 'toSeqNo 不得小于 fromSeqNo' });
+    }
+  });
+
+export interface ParsedAuditVerifyBody {
+  chainScopeKey?: string;
+  fromSeqNo?: bigint;
+  toSeqNo?: bigint;
+}
+
+/** 完整性校验请求体：缺省按全量范围校验；调用方只能声明范围，不能指定状态或 hash。 */
+export function parseAuditVerifyBody(input: unknown): ParsedAuditVerifyBody {
+  const result = auditVerifyBodySchema.safeParse(input ?? {});
+  if (!result.success) invalidPayload(result.error);
+  return result.data;
+}
