@@ -115,7 +115,7 @@ function ContractNewForm() {
       {requestedRoom && requestedBlocked ? (
         <div
           data-testid="contract-new-blocked"
-          className="rounded-[10px] border border-[#f5c6c6] bg-[#fdeeee] px-3 py-2 text-[12.5px] text-[#a92a2a]"
+          className="rounded-[8px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12.5px] text-mw-dangerInk"
         >
           房间 {requestedRoom.id} 不可签约：{requestedBlocked}
         </div>
@@ -167,7 +167,7 @@ function ContractNewForm() {
             />
           </Field>
         </div>
-        <p className="mt-3 text-[12px] text-[#4f5368]">
+        <p className="mt-3 text-[12px] text-mw-ink2">
           签约日默认取算例日期 {EXAMPLE_SIGN_DATE}，用来复现「3/10 签约、第二期 6/10–9/9、5/26 前交」。
         </p>
       </SectionCard>
@@ -193,10 +193,10 @@ function ContractNewForm() {
                 <tbody>
                   {preview.periods.map((period) => (
                     <tr key={period.periodNo} data-testid={`contract-preview-period-${period.periodNo}`}>
-                      <td className="font-medium text-[#191b2e]">第 {period.periodNo} 期</td>
-                      <td className="tabular-nums text-[#4f5368]">{period.start}</td>
-                      <td className="tabular-nums text-[#4f5368]">{period.end}</td>
-                      <td className="tabular-nums text-[#4f5368]">{period.dueDate}</td>
+                      <td className="font-medium text-mw-ink">第 {period.periodNo} 期</td>
+                      <td className="tabular-nums text-mw-ink2">{period.start}</td>
+                      <td className="tabular-nums text-mw-ink2">{period.end}</td>
+                      <td className="tabular-nums text-mw-ink2">{period.dueDate}</td>
                       <td className="text-right">
                         <Money value={period.amount} />
                       </td>
@@ -205,7 +205,7 @@ function ContractNewForm() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-2 text-[12px] text-[#4f5368]">
+            <p className="mt-2 text-[12px] text-mw-ink2">
               第 1 期到期交费日 = 签约当天；其余各期为账期起 − 15 天。月租 {preview.monthlyRent} 元 × 3 个月 = 每期{' '}
               {preview.periods[0].amount} 元。
             </p>
@@ -216,7 +216,7 @@ function ContractNewForm() {
             extra={<PendingBadge label="押金定金口径待确认" />}
             testId="contract-preview-cash-card"
           >
-            <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#4f5368]">
+            <ul className="flex flex-col gap-1.5 text-[12.5px] text-mw-ink2">
               {preview.signingLines.map((line) => (
                 <li key={line.label} className="flex items-center justify-between gap-3">
                   <span>{line.label}</span>
@@ -224,8 +224,8 @@ function ContractNewForm() {
                 </li>
               ))}
             </ul>
-            <div className="mt-3 flex items-center justify-between border-t border-[#e8eef5] pt-3">
-              <span className="text-[13px] font-medium text-[#191b2e]">签约当天实收</span>
+            <div className="mt-3 flex items-center justify-between border-t border-mw-line pt-3">
+              <span className="text-[13px] font-medium text-mw-ink">签约当天实收</span>
               <Money value={preview.cashAmount} className="text-[16px]" testId="contract-preview-cash" />
             </div>
           </SectionCard>
@@ -247,7 +247,7 @@ function ContractNewForm() {
         >
           确认签约
         </button>
-        <span className="text-[12px] text-[#8b8fa3]">
+        <span className="text-[12px] text-mw-ink3">
           签约后房间转在租、备案状态为「待录入」，四期账单同时生成（全部未收）。
         </span>
       </div>

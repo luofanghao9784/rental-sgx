@@ -66,9 +66,9 @@ export default function ContractListPage() {
       />
 
       <div className="mw-card flex flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#e8eef5] p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-mw-line p-3">
           <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8b8fa3]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-mw-ink3" />
             <input
               type="search"
               value={keyword}
@@ -104,7 +104,7 @@ export default function ContractListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-[#8b8fa3]" data-testid="contract-filter-total">
+          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="contract-filter-total">
             命中 {formatCount(filtered.length)} 份
           </span>
         </div>
@@ -133,22 +133,22 @@ export default function ContractListPage() {
               <tbody>
                 {pageRows.map((contract) => (
                   <tr key={contract.id} data-testid={`contract-row-${contract.id}`}>
-                    <td className="font-medium text-[#191b2e]">{contract.id}</td>
+                    <td className="font-medium text-mw-ink">{contract.id}</td>
                     <td>
                       <Link
                         href={`/rooms/${contract.roomId}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {contract.roomId}
                       </Link>
                     </td>
-                    <td className="text-[#4f5368]">{tenantLabel(contract.tenantId)}</td>
-                    <td className="tabular-nums text-[#4f5368]">{contract.signDate}</td>
-                    <td className="tabular-nums text-[#4f5368]">
+                    <td className="text-mw-ink2">{tenantLabel(contract.tenantId)}</td>
+                    <td className="tabular-nums text-mw-ink2">{contract.signDate}</td>
+                    <td className="tabular-nums text-mw-ink2">
                       {contract.startDate} ~ {contract.endDate}
                     </td>
-                    <td className="tabular-nums text-[#4f5368]">{formatMoney(contract.monthlyRent)}</td>
-                    <td className="tabular-nums text-[#4f5368]">{formatMoney(contract.deposit)}</td>
+                    <td className="tabular-nums text-mw-ink2">{formatMoney(contract.monthlyRent)}</td>
+                    <td className="tabular-nums text-mw-ink2">{formatMoney(contract.deposit)}</td>
                     <td>
                       <FilingPill status={contract.filingStatus} />
                     </td>
@@ -158,7 +158,7 @@ export default function ContractListPage() {
                     <td>
                       <Link
                         href={`/contracts/${contract.id}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         查看
                       </Link>

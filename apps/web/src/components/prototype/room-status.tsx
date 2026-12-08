@@ -16,27 +16,27 @@ export const ROOM_STATUS_META: Record<
   UNCLEARED: {
     label: '未配完',
     tone: 'neutral',
-    cell: 'bg-[#dfe5ee] text-[#4f5368] border-[#cfd8e4]',
-    dot: 'bg-[#dfe5ee]',
+    cell: 'bg-mw-surfaceMuted text-mw-ink2 border-mw-border',
+    dot: 'bg-mw-ink4',
   },
   AVAILABLE: {
     label: '可租',
     tone: 'success',
-    cell: 'bg-[#eaf8f0] text-[#1b7a45] border-[#bfe6cf]',
-    dot: 'bg-[#8fd6ab]',
+    cell: 'bg-mw-successBg text-mw-successInk border-mw-successBorder',
+    dot: 'bg-mw-success',
   },
   OCCUPIED: {
     label: '在租',
     tone: 'info',
-    cell: 'bg-[#e4eeff] text-[#185bb1] border-[#c9dcff]',
-    dot: 'bg-[#8fb6f7]',
+    cell: 'bg-mw-infoBg text-mw-selectedText border-mw-infoBorder',
+    dot: 'bg-mw-cobalt',
   },
 };
 
 export const ROOM_STATUS_LEGEND = [
-  { color: 'bg-[#dfe5ee]', label: '未配完' },
-  { color: 'bg-[#8fd6ab]', label: '可租' },
-  { color: 'bg-[#8fb6f7]', label: '在租' },
+  { color: 'bg-mw-ink4', label: '未配完' },
+  { color: 'bg-mw-success', label: '可租' },
+  { color: 'bg-mw-cobalt', label: '在租' },
 ];
 
 export function RoomStatusPill({ status, testId }: { status: RoomStatus; testId?: string }) {

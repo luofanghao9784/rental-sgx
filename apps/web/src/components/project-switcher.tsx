@@ -35,7 +35,7 @@ export function ProjectSwitcher({
   if (loading) {
     return (
       <span
-        className="inline-flex h-8 items-center rounded-[8px] border border-[#dce4ec] bg-white px-2.5 text-[12px] text-[#8b8fa3]"
+        className="inline-flex h-8 items-center rounded-[8px] border border-mw-border bg-white px-2.5 text-[12px] text-mw-ink3"
         data-testid="project-switcher-loading"
       >
         项目加载中…
@@ -46,7 +46,7 @@ export function ProjectSwitcher({
   if (options.length === 0) {
     return (
       <span
-        className="inline-flex h-8 items-center rounded-[8px] border border-dashed border-[#dce4ec] px-2.5 text-[12px] text-[#8b8fa3]"
+        className="inline-flex h-8 items-center rounded-[8px] border border-dashed border-mw-border px-2.5 text-[12px] text-mw-ink3"
         data-testid="project-switcher-empty"
       >
         暂无项目

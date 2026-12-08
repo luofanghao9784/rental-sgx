@@ -41,9 +41,9 @@ function ReviewBlock({
   testId: string;
 }) {
   return (
-    <div data-testid={testId} className="rounded-[10px] border border-[#dce4ec] bg-[#f8fafd] p-3">
+    <div data-testid={testId} className="rounded-[8px] border border-mw-border bg-mw-surfaceSubtle p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-[#191b2e]">{title}</span>
+        <span className="text-[13px] font-medium text-mw-ink">{title}</span>
         {record ? (
           <StatusPill tone={record.conclusion === '通过' ? 'success' : 'danger'}>
             {record.conclusion}
@@ -62,7 +62,7 @@ function ReviewBlock({
           </div>
         </dl>
       ) : (
-        <p className="text-[12px] text-[#8b8fa3]">暂无记录。</p>
+        <p className="text-[12px] text-mw-ink3">暂无记录。</p>
       )}
     </div>
   );
@@ -166,24 +166,24 @@ export default function TenantDetailPage() {
         extra={<PendingBadge label="口径待确认" />}
         testId="tenant-household-card"
       >
-        <p className="mb-2 text-[12px] text-[#4f5368]">
+        <p className="mb-2 text-[12px] text-mw-ink2">
           「家庭」占位为同一户口本户主页。同一户主页下已有在租合同时，终审不得通过。
         </p>
         {leases.length === 0 ? (
-          <div className="flex items-center gap-2 text-[12.5px] text-[#1b7a45]" data-testid="tenant-household-clear">
+          <div className="flex items-center gap-2 text-[12.5px] text-mw-successInk" data-testid="tenant-household-clear">
             <ShieldCheck className="h-4 w-4" />
             家庭「{tenant.householdId}」名下没有在租房间，终审可通过。
           </div>
         ) : (
           <div className="flex flex-col gap-2">
             <div
-              className="flex items-center gap-2 text-[12.5px] text-[#a92a2a]"
+              className="flex items-center gap-2 text-[12.5px] text-mw-dangerInk"
               data-testid="tenant-household-blocked"
             >
               <ShieldAlert className="h-4 w-4" />
               家庭「{tenant.householdId}」名下已有 {leases.length} 份在租合同，终审不可通过。
             </div>
-            <ul className="flex flex-col gap-1 text-[12px] text-[#4f5368]">
+            <ul className="flex flex-col gap-1 text-[12px] text-mw-ink2">
               {leases.map((lease) => (
                 <li key={lease.contractId} data-testid={`tenant-household-lease-${lease.contractId}`}>
                   房间 {lease.roomId} · 合同 {lease.contractId} · 承租人 {lease.tenantLabel} · {lease.startDate} ~{' '}
@@ -201,9 +201,9 @@ export default function TenantDetailPage() {
           <ReviewBlock title="住建终审（业务经理）" record={tenant.finalReview} testId="tenant-final-review" />
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-[#e8eef5] pt-3">
+        <div className="flex flex-col gap-2 border-t border-mw-line pt-3">
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-[#8b8fa3]">审核意见（可留空，默认按结论填）</span>
+            <span className="text-[11.5px] text-mw-ink3">审核意见（可留空，默认按结论填）</span>
             <textarea
               value={opinion}
               onChange={(event) => setOpinion(event.target.value)}
@@ -236,7 +236,7 @@ export default function TenantDetailPage() {
                   初审不通过
                 </button>
                 {canInitial ? null : (
-                  <span className="text-[12px] text-[#a92a2a]" data-testid="tenant-initial-locked">
+                  <span className="text-[12px] text-mw-dangerInk" data-testid="tenant-initial-locked">
                     现场初审由租赁负责人执行，当前角色是「{roleName(role)}」，到 /login 切换。
                   </span>
                 )}
@@ -264,7 +264,7 @@ export default function TenantDetailPage() {
                   终审不通过
                 </button>
                 {canFinal ? null : (
-                  <span className="text-[12px] text-[#a92a2a]" data-testid="tenant-final-locked">
+                  <span className="text-[12px] text-mw-dangerInk" data-testid="tenant-final-locked">
                     住建终审由业务经理执行，当前角色是「{roleName(role)}」，到 /login 切换。
                   </span>
                 )}
@@ -272,7 +272,7 @@ export default function TenantDetailPage() {
             ) : null}
 
             {tenant.stage === 'APPROVED' || tenant.stage === 'REJECTED' ? (
-              <span className="text-[12px] text-[#8b8fa3]" data-testid="tenant-review-closed">
+              <span className="text-[12px] text-mw-ink3" data-testid="tenant-review-closed">
                 审核已结束，无需再操作。
               </span>
             ) : null}
@@ -282,11 +282,11 @@ export default function TenantDetailPage() {
 
       <SectionCard title="同住人" testId="tenant-cohabitants-card">
         {cohabitants.length === 0 ? (
-          <p className="text-[12px] text-[#8b8fa3]">
-            暂无同住人。<Link href={`/tenants/${tenant.id}/cohabitants`} className="text-[#245ce5]">去添加</Link>。
+          <p className="text-[12px] text-mw-ink3">
+            暂无同住人。<Link href={`/tenants/${tenant.id}/cohabitants`} className="text-mw-cobalt">去添加</Link>。
           </p>
         ) : (
-          <ul className="flex flex-col gap-1.5 text-[12.5px] text-[#4f5368]">
+          <ul className="flex flex-col gap-1.5 text-[12.5px] text-mw-ink2">
             {cohabitants.map((item) => {
               const person = maskedContact(item);
               return (
@@ -301,7 +301,7 @@ export default function TenantDetailPage() {
 
       <SectionCard title="关联合同与房间" testId="tenant-contracts-card">
         {contracts.length === 0 ? (
-          <p className="text-[12px] text-[#8b8fa3]">该租客名下还没有合同。</p>
+          <p className="text-[12px] text-mw-ink3">该租客名下还没有合同。</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="mw-table">
@@ -319,22 +319,22 @@ export default function TenantDetailPage() {
               <tbody>
                 {contracts.map((contract) => (
                   <tr key={contract.id} data-testid={`tenant-contract-${contract.id}`}>
-                    <td className="font-medium text-[#191b2e]">{contract.id}</td>
+                    <td className="font-medium text-mw-ink">{contract.id}</td>
                     <td>
                       <Link
                         href={`/rooms/${contract.roomId}`}
-                        className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {contract.roomId}
                       </Link>
                     </td>
-                    <td className="tabular-nums text-[#4f5368]">
+                    <td className="tabular-nums text-mw-ink2">
                       {contract.startDate} ~ {contract.endDate}
                     </td>
-                    <td className="tabular-nums text-[#4f5368]">{contract.monthlyRent}</td>
-                    <td className="tabular-nums text-[#4f5368]">{contract.deposit}</td>
-                    <td className="text-[#4f5368]">{contract.filingStatus}</td>
-                    <td className="text-[#4f5368]">{contract.status}</td>
+                    <td className="tabular-nums text-mw-ink2">{contract.monthlyRent}</td>
+                    <td className="tabular-nums text-mw-ink2">{contract.deposit}</td>
+                    <td className="text-mw-ink2">{contract.filingStatus}</td>
+                    <td className="text-mw-ink2">{contract.status}</td>
                   </tr>
                 ))}
               </tbody>

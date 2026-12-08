@@ -62,9 +62,9 @@ export default function CheckoutListPage() {
       />
 
       <div className="mw-card flex flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#e8eef5] p-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-mw-line p-3">
           <label className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8b8fa3]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-mw-ink3" />
             <input
               type="search"
               value={keyword}
@@ -89,7 +89,7 @@ export default function CheckoutListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-[#8b8fa3]" data-testid="checkout-filter-total">
+          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="checkout-filter-total">
             命中 {formatCount(filtered.length)} 单
           </span>
         </div>
@@ -120,20 +120,20 @@ export default function CheckoutListPage() {
                   const node = currentNode(checkout.approvals);
                   return (
                     <tr key={checkout.id} data-testid={`checkout-row-${checkout.id}`}>
-                      <td className="font-medium text-[#191b2e]">{checkout.id}</td>
+                      <td className="font-medium text-mw-ink">{checkout.id}</td>
                       <td>
                         <Link
                           href={`/contracts/${checkout.contractId}`}
-                          className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           {checkout.contractId}
                         </Link>
                       </td>
-                      <td className="text-[#4f5368]">{checkout.roomId}</td>
-                      <td className="text-[#4f5368]">{tenantLabel(checkout.tenantId)}</td>
-                      <td className="text-[#4f5368]">{checkout.reason}</td>
-                      <td className="tabular-nums text-[#4f5368]">{checkout.applyDate}</td>
-                      <td className="tabular-nums text-[#4f5368]">{checkout.expectedDate}</td>
+                      <td className="text-mw-ink2">{checkout.roomId}</td>
+                      <td className="text-mw-ink2">{tenantLabel(checkout.tenantId)}</td>
+                      <td className="text-mw-ink2">{checkout.reason}</td>
+                      <td className="tabular-nums text-mw-ink2">{checkout.applyDate}</td>
+                      <td className="tabular-nums text-mw-ink2">{checkout.expectedDate}</td>
                       <td>
                         <CheckoutStatusPill
                           status={checkout.status}
@@ -144,13 +144,13 @@ export default function CheckoutListPage() {
                         {node ? (
                           <ApprovalNodePill node={node} testId={`checkout-node-${checkout.id}`} />
                         ) : (
-                          <span className="text-[12px] text-[#8b8fa3]">—</span>
+                          <span className="text-[12px] text-mw-ink3">—</span>
                         )}
                       </td>
                       <td>
                         <Link
                           href={`/checkouts/${checkout.id}`}
-                          className="text-[12px] font-medium text-[#245ce5] hover:text-[#1949c7]"
+                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           查看
                         </Link>
