@@ -9,9 +9,10 @@ import { HealthController } from './health.controller';
 import { NotificationModule } from './notification/notification.module';
 import { PropertyModule } from './property/property.module';
 import { RoomLifecycleModule } from './room-lifecycle/room-lifecycle.module';
+import { TenantModule } from './tenant/tenant.module';
 
 @Module({
-  imports: [AuditModule.forRoot(), AuthModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot()],
+  imports: [AuditModule.forRoot(), AuthModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
