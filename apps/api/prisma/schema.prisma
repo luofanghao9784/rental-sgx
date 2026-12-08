@@ -394,6 +394,7 @@ model Project {
   checkoutTriggerRecords CheckoutTriggerRecord[]
   contractParamConfigs    ContractParameterConfig[]
   contracts               Contract[]
+  checkoutOrders          CheckoutOrder[]
   bills                   Bill[]
   collections             Collection[]
   landlordPayableSettlements LandlordPayableSettlement[]
@@ -453,6 +454,7 @@ model Room {
   roomEarnestDeposits RoomEarnestDeposit[]
   moveInHandovers     MoveInHandover[]
   contracts           Contract[]
+  checkoutOrders      CheckoutOrder[]
   bills               Bill[]
 
   @@unique([projectId, roomNumber])
@@ -1262,6 +1264,7 @@ model Contract {
   lifecycleLogs     ContractLifecycleLog[]
   bills             Bill[]
   collections       Collection[]
+  checkoutOrder     CheckoutOrder?
 
   @@index([projectId, status, housingFilingStatus])
   @@index([roomId, status])
@@ -1555,3 +1558,93 @@ model EnterpriseConsolidatedBillItem {
 
   @@map("enterprise_consolidated_bill_items")
 }
+
+enum CheckoutType {
+  NORMAL
+  EARLY_TENANT
+  EARLY_HOUSE_ISSUE
+  EXCHANGE
+}
+
+enum CheckoutOrderStatus {
+  APPLIED
+  INSPECTED
+  SETTLED
+  IN_APPROVAL
+  APPROVED
+  REJECTED
+  REFUNDED
+  CLOSED
+}
+
+model CheckoutOrder {
+  id                   String              @id @default(uuid()) @db.Uuid
+  checkoutNo           String              @unique @map("checkout_no")
+  projectId            String              @map("project_id") @db.Uuid
+  roomId               String              @map("room_id") @db.Uuid
+  contractId           String              @unique @map("contract_id") @db.Uuid
+  triggerRecordId      String?             @map("trigger_record_id") @db.Uuid
+  checkoutType         CheckoutType        @map("checkout_type")
+  applyDate            DateTime            @map("apply_date") @db.Date
+  expectedDate         DateTime            @map("expected_date") @db.Date
+  noticeDays           Int                 @map("notice_days")
+  earlyTermination     Boolean             @map("early_termination")
+  amountPendingConfirm Boolean             @map("amount_pending_confirm")
+  status               CheckoutOrderStatus @default(APPLIED)
+  currentApprovalNode  Int?                @map("current_approval_node")
+  currentInspectionId  String?             @map("current_inspection_id") @db.Uuid
+  refundDeadline       DateTime?           @map("refund_deadline") @db.Date
+  replenishDeadline    DateTime?           @map("replenish_deadline") @db.Date
+  version              Int                 @default(0)
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  project       Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  room          Room                  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  contract      Contract              @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  // triggerRecordId 的 ON DELETE SET NULL 外键由迁移 SQL 提供：Prisma 反向关系字段会改写
+  // room-lifecycle-schema.spec.ts 锁定的既有模型字段列表（append-only 不可改），故仅保留裸 UUID 列。
+  inspections   CheckoutInspection[]
+
+  @@index([projectId, status])
+  @@map("checkout_orders")
+}
+
+model CheckoutInspection {
+  id                  String   @id @default(uuid()) @db.Uuid
+  projectId           String   @map("project_id") @db.Uuid
+  checkoutId          String   @map("checkout_id") @db.Uuid
+  inspectionVersion   Int      @map("inspection_version")
+  inspectedDate       DateTime @map("inspected_date") @db.Date
+  meterReading        Decimal  @map("meter_reading") @db.Decimal(14, 2)
+  isLatest            Boolean  @map("is_latest")
+  reinspectReason     String?  @map("reinspect_reason")
+  inspectorId         String   @map("inspector_id") @db.Uuid
+  inspectorNameMasked String   @map("inspector_name_masked")
+  confirmedAt         DateTime @map("confirmed_at") @db.Timestamptz(6)
+  idempotencyKey      String   @map("idempotency_key")
+
+  checkout CheckoutOrder            @relation(fields: [checkoutId], references: [id], onDelete: Cascade)
+  items    CheckoutInspectionItem[]
+
+  @@unique([checkoutId, inspectionVersion])
+  @@unique([checkoutId, idempotencyKey])
+  @@map("checkout_inspections")
+}
+
+model CheckoutInspectionItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  inspectionId   String  @map("inspection_id") @db.Uuid
+  handoverItemId String? @map("handover_item_id") @db.Uuid
+  itemName       String  @map("item_name")
+  isIntact       Boolean @map("is_intact")
+  damageAmount   Decimal @map("damage_amount") @db.Decimal(14, 2)
+  evidenceFileId String? @unique @map("evidence_file_id") @db.Uuid
+  remark         String?
+
+  inspection   CheckoutInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  // handoverItemId 的 ON DELETE SET NULL 外键同样由迁移 SQL 提供，原因见 CheckoutOrder.triggerRecordId 注释。
+
+  @@map("checkout_inspection_items")
+}
+
