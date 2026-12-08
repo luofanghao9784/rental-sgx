@@ -123,4 +123,15 @@ describe('内部认证与停用离职即时失效（真 PG 集成）', () => {
     expect((await req('PATCH', `/api/v1/staff/${staffId}/status`, { token: opToken, headers: { 'idempotency-key': `测试-勿用-res-${randomUUID()}` }, body: { status: 'RESIGNED', reason: '测试-勿用-离职', expectedVersion: 1 } })).status).toBe(200);
     expect((await req('PATCH', `/api/v1/staff/${staffId}/status`, { token: opToken, headers: { 'idempotency-key': `测试-勿用-rev-${randomUUID()}` }, body: { status: 'ACTIVE', reason: '测试-勿用-误操作', expectedVersion: 2 } })).body.error.code).toBe('CONFLICT');
   });
+
+  it('员工状态变更受 staff:manage 保护：非管理员 403 AUTH_FORBIDDEN 且零写入', async () => {
+    const tLogin = await req('POST', '/api/v1/auth/login', { body: { username: staffUsername, password: 'SgxTestPass!2026' } });
+    const forbidden = await req('PATCH', `/api/v1/staff/${staffId}/status`, { token: tLogin.body.data.accessToken, headers: { 'idempotency-key': `测试-勿用-forbid-${randomUUID()}` }, body: { status: 'DISABLED', reason: '测试-勿用-越权', expectedVersion: 0 } });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body).toMatchObject({ success: false, error: { code: 'AUTH_FORBIDDEN' } });
+    const staff = await prisma.staffAccount.findUniqueOrThrow({ where: { id: staffId } });
+    expect(staff.status).toBe('ACTIVE');
+    expect(staff.version).toBe(0);
+    expect(await prisma.staffSession.count({ where: { staffId, status: 'REVOKED' } })).toBe(0);
+  });
 });

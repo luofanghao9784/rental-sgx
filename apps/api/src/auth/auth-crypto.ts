@@ -8,6 +8,8 @@ export interface AuthJwtClaims { sub: string; sid: string; actorType: string; tv
 const getJwtSecret = () => process.env.AUTH_JWT_SECRET || DEV_JWT_SECRET;
 const getPiiKey = () => createHash('sha256')['update'](process.env.AUTH_PII_KEY || DEV_PII_KEY).digest();
 export const sha256Hex = (value: string) => createHash('sha256')['update'](value).digest('hex');
+/** PII 盲索引：HMAC-SHA256(sha256(AUTH_PII_KEY), 归一化值)，与加密共用同一主密钥来源。 */
+export const blindIndexPii = (normalizedValue: string) => createHmac('sha256', getPiiKey())['update'](normalizedValue).digest('hex');
 
 export function hashPassword(password: string): string {
   const salt = randomBytes(16).toString('hex');
