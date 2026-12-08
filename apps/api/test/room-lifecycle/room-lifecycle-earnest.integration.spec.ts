@@ -179,7 +179,7 @@ describe('RQ-004 AC-2 留房定金收取、抵扣与审计（真 PG16）', () =>
     expect(shortKey.status).toBe(400);
     expect(shortKey.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
     expect(await prisma.roomEarnestDeposit.count({ where: { roomId } })).toBe(0);
-    expect(await prisma.auditLog.count({ where: { actionCode: 'earnest:manage' } })).toBe(0);
+    expect(await prisma.auditLog.count({ where: { actionCode: 'earnest:manage', resourceId: roomId } })).toBe(0);
   });
 
   it('退还/没收/抵扣处理：抵扣方式必填、版本冲突 409、重复抵扣 409、审计 500.00→0.00', async () => {
