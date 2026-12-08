@@ -19,3 +19,4 @@ export * from './vacant-days';
 export * from './room-numbering';
 export * from './project-occupancy';
 export * from './broadband-rules';
+export * from './door-lock-rules';
