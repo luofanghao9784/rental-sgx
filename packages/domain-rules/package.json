@@ -44,6 +44,10 @@
     "./tenant-eligibility": {
       "types": "./src/tenant-eligibility.ts",
       "default": "./src/tenant-eligibility.ts"
+    },
+    "./billing-settlement": {
+      "types": "./src/billing-settlement.ts",
+      "default": "./src/billing-settlement.ts"
     }
   },
   "scripts": {
