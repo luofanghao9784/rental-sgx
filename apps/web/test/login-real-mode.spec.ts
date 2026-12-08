@@ -219,9 +219,9 @@ describe('真实模式账号密码表单提交（#165）', () => {
   it('提交中禁用按钮并显示验证文案，成功后写入会话并跳转 /dashboard', async () => {
     process.env.NEXT_PUBLIC_PROTOTYPE_MODE = 'false';
     let resolveLogin!: (response: Response) => void;
-    const fetchMock = vi.fn(
-      (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Promise<Response>((resolve) => { resolveLogin = resolve; }),
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
+    fetchMock.mockImplementation(
+      () => new Promise<Response>((resolve) => { resolveLogin = resolve; }),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
