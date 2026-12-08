@@ -68,6 +68,10 @@
     "./checkout-settlement": {
       "types": "./src/checkout-settlement.ts",
       "default": "./src/checkout-settlement.ts"
+    },
+    "./smart-meter": {
+      "types": "./src/smart-meter.ts",
+      "default": "./src/smart-meter.ts"
     }
   },
   "scripts": {
