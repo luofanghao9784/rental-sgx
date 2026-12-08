@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Lock, Wifi } from 'lucide-react';
+import { isPrototypeMode } from '@/components/auth-provider';
+import { RoomPricingPanel } from '@/components/property/room-pricing-panel';
 import { RoomStatusPill } from '@/components/prototype/room-status';
 import {
   EmptyState,
@@ -247,7 +249,18 @@ export default function RoomDetailPage() {
           </div>
         </SectionCard>
 
-        <SectionCard title="定价与招租">
+        {!isPrototypeMode() ? (
+          <RoomPricingPanel
+            initialDetail={{
+              roomId: room.id, areaSqm: room.area, areaPending: true, isFurnishedDecoration: true, readiness: room.furnishingCompleted,
+              unitPrice: room.exampleUnitPrice ?? null, monthlyRent: room.monthlyRent,
+              pricingStatus: locked ? 'LOCKED_BY_CONTRACT' : room.monthlyRent ? 'PRICED' : 'UNPRICED',
+              effectivePolicy: { unitPriceMin: '16.00', unitPriceMax: '18.00', publicUnitPrice: null, assessedRent: null, refinedRentCapRatio: '0.8000', sourceScope: 'PROJECT', keySources: { unitPriceMin: 'PROJECT', unitPriceMax: 'PROJECT', refinedRentCapRatio: 'PROJECT' } },
+              pendingCollectionFields: ['publicUnitPrice', 'assessedRent'], version: room.monthlyRent ? 1 : null,
+            }}
+          />
+        ) : (
+          <SectionCard title="定价与招租">
           {locked ? (
             <div className="flex flex-col gap-2 text-[12.5px] text-mw-ink2">
               <p>房间已在租，租金已由合同锁定，不可修改。</p>
@@ -348,7 +361,8 @@ export default function RoomDetailPage() {
               )}
             </div>
           )}
-        </SectionCard>
+          </SectionCard>
+        )}
       </div>
     </div>
   );
