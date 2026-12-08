@@ -88,6 +88,12 @@ export class RoomLifecycleRenewalService {
         const occurredAt = this.clock.now();
         const signDate = input.signDate ?? this.clock.todayIso();
         const childCount = await client.contract.count({ where: { parentContractId: contract.id } });
+        const contractCas = await client.contract.updateMany({
+          where: { id: contract.id, version: input.expectedContractVersion },
+          data: { status: 'RENEWED', version: { increment: 1 } },
+        });
+        assertCasUpdated(contractCas.count, input.expectedContractVersion, '合同');
+        // 同房活跃合同存在部分唯一索引（contracts_active_room_id_key），须先把旧合同转 RENEWED 再插入新 ACTIVE 合同
         const renewed = await client.contract.create({
           data: {
             contractNo: nextRenewalContractNo(contract.contractNo, childCount),
@@ -117,11 +123,6 @@ export class RoomLifecycleRenewalService {
           },
           select: { id: true, contractNo: true, startDate: true, endDate: true, monthlyRent: true, unitPrice: true, depositAmount: true },
         });
-        const contractCas = await client.contract.updateMany({
-          where: { id: contract.id, version: input.expectedContractVersion },
-          data: { status: 'RENEWED', version: { increment: 1 } },
-        });
-        assertCasUpdated(contractCas.count, input.expectedContractVersion, '合同');
         const roomVersion = input.expectedRoomVersion + 1;
         const roomCas = await client.room.updateMany({
           where: { id: room.id, version: input.expectedRoomVersion },
