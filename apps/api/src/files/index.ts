@@ -2,6 +2,8 @@ export * from './file-asset-binding.service';
 export * from './files.constants';
 export * from './files.module';
 export * from './files-scan.controller';
+export * from './files.lifecycle.controller';
+export * from './files.lifecycle.service';
 export * from './files.schemas';
 export * from './files.download.service';
 export * from './files.service';
