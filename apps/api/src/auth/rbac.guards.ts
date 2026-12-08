@@ -11,7 +11,7 @@ export const REQUIRE_ANY_PERMISSION_KEY = 'sgx:auth:requireAnyPermission';
 export const PROJECT_SCOPE_SOURCE_KEY = 'sgx:auth:projectScopeSource';
 export const SHARED_AUTH_ROUTE_KEY = 'sgx:auth:sharedAuthRoute';
 
-export type ProjectScopeResourceKind = 'PROJECT' | 'BUILDING' | 'ROOM';
+export type ProjectScopeResourceKind = 'PROJECT' | 'BUILDING' | 'ROOM' | 'TENANT' | 'COHABITANT';
 export type ProjectScopeRequestSource = 'params' | 'query' | 'body';
 export interface ProjectScopeSourceDescriptor {
   kind: ProjectScopeResourceKind;
@@ -107,6 +107,18 @@ export class ProjectScopeGuard implements CanActivate {
       const building = await this.prisma.building.findUnique({ where: { id: resourceId }, select: { projectId: true } });
       if (!building) throw this.forbidden();
       return building.projectId;
+    }
+    if (source.kind === 'TENANT') {
+      // RQ-005：租客路由只带 tenantId，服务端反查真实 projectId 后再比对数据范围；跨项目与不存在资源同构 403。
+      const tenant = await this.prisma.tenant.findUnique({ where: { id: resourceId }, select: { projectId: true } });
+      if (!tenant) throw this.forbidden();
+      return tenant.projectId;
+    }
+    if (source.kind === 'COHABITANT') {
+      // RQ-005：同住人同时校验自身项目列与所属租客项目列一致，防止脏数据绕过项目范围。
+      const cohabitant = await this.prisma.cohabitant.findUnique({ where: { id: resourceId }, select: { projectId: true, tenant: { select: { projectId: true } } } });
+      if (!cohabitant || cohabitant.tenant.projectId !== cohabitant.projectId) throw this.forbidden();
+      return cohabitant.projectId;
     }
     const room = await this.prisma.room.findUnique({ where: { id: resourceId }, select: { projectId: true, building: { select: { projectId: true } } } });
     // 服务端沿 ROOM -> BUILDING -> PROJECT 反查，不轻信客户端传入的 projectId；归属不一致一律按无权处理。
