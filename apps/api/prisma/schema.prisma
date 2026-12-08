@@ -387,6 +387,8 @@ model Project {
   tenantMaterials        TenantMaterial[]
   tenantReviewRecords    TenantReviewRecord[]
   identityCardRegistries IdentityCardRegistry[]
+  smartMeters            SmartMeter[]
+  meterTariffRules       MeterTariffRule[]
 
   @@map("projects")
 }
@@ -402,8 +404,9 @@ model Building {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  rooms   Room[]
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  rooms       Room[]
+  smartMeters SmartMeter[]
 
   @@unique([projectId, code])
   @@index([projectId])
@@ -437,6 +440,7 @@ model Room {
   broadbandEvents RoomBroadbandEvent[]
   doorLockEvents  RoomDoorLockEvent[]
   roomPricing     RoomPricing?
+  smartMeter      SmartMeter?
 
   @@unique([projectId, roomNumber])
   @@unique([buildingId, floor, unitNo])
@@ -948,4 +952,166 @@ model IdentityCardRegistry {
 
   @@index([tenantRefId])
   @@map("identity_card_registries")
+}
+
+// ---------------------------------------------------------------------------
+// RQ-009 智能电表（仅电表，明确不包含智能水表）
+// ---------------------------------------------------------------------------
+
+enum MeterVendorCode {
+  ZHIFANG_TECH
+  SIMULATED
+}
+
+enum MeterGatewayMode {
+  SIMULATED_STUB
+  REAL_GATEWAY
+}
+
+enum MeterPowerState {
+  ON
+  OFF
+}
+
+enum MeterStatus {
+  ACTIVE
+  MAINTENANCE
+  DECOMMISSIONED
+}
+
+enum MeterTariffScopeType {
+  PROJECT
+  BUILDING
+  ROOM
+}
+
+enum MeterReadingSource {
+  GATEWAY_SYNC
+  SIMULATED_STUB
+}
+
+enum MeterPowerCommandType {
+  CUT_OFF
+  RESTORE
+}
+
+enum MeterPowerCommandReason {
+  BALANCE_DEPLETED
+  RECHARGED
+  MANUAL
+}
+
+enum MeterPowerCommandStatus {
+  SUCCEEDED
+  FAILED
+}
+
+model SmartMeter {
+  id             String           @id @default(uuid()) @db.Uuid
+  projectId      String           @map("project_id") @db.Uuid
+  buildingId     String           @map("building_id") @db.Uuid
+  roomId         String           @unique @map("room_id") @db.Uuid
+  meterNo        String           @unique @map("meter_no")
+  vendorCode     MeterVendorCode  @map("vendor_code")
+  gatewayMode    MeterGatewayMode @map("gateway_mode")
+  balanceYuan    Decimal          @default(0.00) @map("balance_yuan") @db.Decimal(14, 2)
+  lastReadingKwh Decimal          @default(0.0000) @map("last_reading_kwh") @db.Decimal(14, 4)
+  lastReadAt     DateTime?        @map("last_read_at") @db.Timestamptz(6)
+  powerState     MeterPowerState  @default(ON) @map("power_state")
+  status         MeterStatus      @default(ACTIVE)
+  version        Int              @default(0)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project         Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  building        Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  room            Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  readingRecords  MeterReadingRecord[]
+  rechargeRecords MeterRechargeRecord[]
+  powerCommands   MeterPowerCommand[]
+
+  @@index([projectId, powerState])
+  @@map("smart_meters")
+}
+
+model MeterTariffRule {
+  id                  String               @id @default(uuid()) @db.Uuid
+  projectId           String               @map("project_id") @db.Uuid
+  scopeType           MeterTariffScopeType @map("scope_type")
+  scopeId             String               @map("scope_id") @db.Uuid
+  utilityBasePrice    Decimal?             @map("utility_base_price") @db.Decimal(14, 4)
+  markupPerKwh        Decimal?             @map("markup_per_kwh") @db.Decimal(14, 4)
+  lowBalanceThreshold Decimal?             @map("low_balance_threshold") @db.Decimal(14, 2)
+  version             Int                  @default(0)
+  updatedBy           String               @map("updated_by") @db.Uuid
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, scopeType, scopeId])
+  @@map("meter_tariff_rules")
+}
+
+model MeterReadingRecord {
+  id                 String             @id @default(uuid()) @db.Uuid
+  projectId          String             @map("project_id") @db.Uuid
+  roomId             String             @map("room_id") @db.Uuid
+  meterId            String             @map("meter_id") @db.Uuid
+  prevReadingKwh     Decimal            @map("prev_reading_kwh") @db.Decimal(14, 4)
+  currReadingKwh     Decimal            @map("curr_reading_kwh") @db.Decimal(14, 4)
+  deltaKwh           Decimal            @map("delta_kwh") @db.Decimal(14, 4)
+  effectiveUnitPrice Decimal            @map("effective_unit_price") @db.Decimal(14, 4)
+  deductedAmount     Decimal            @map("deducted_amount") @db.Decimal(14, 2)
+  balanceBefore      Decimal            @map("balance_before") @db.Decimal(14, 2)
+  balanceAfter       Decimal            @map("balance_after") @db.Decimal(14, 2)
+  source             MeterReadingSource
+  idempotencyKey     String             @map("idempotency_key")
+  readAt             DateTime           @map("read_at") @db.Timestamptz(6)
+
+  meter SmartMeter @relation(fields: [meterId], references: [id], onDelete: Cascade)
+
+  @@unique([meterId, idempotencyKey])
+  @@index([meterId, readAt(sort: Desc)])
+  @@map("meter_reading_records")
+}
+
+model MeterRechargeRecord {
+  id              String    @id @default(uuid()) @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  roomId          String    @map("room_id") @db.Uuid
+  meterId         String    @map("meter_id") @db.Uuid
+  tenantProfileId String?   @map("tenant_profile_id") @db.Uuid
+  amount          Decimal   @db.Decimal(14, 2)
+  balanceBefore   Decimal   @map("balance_before") @db.Decimal(14, 2)
+  balanceAfter    Decimal   @map("balance_after") @db.Decimal(14, 2)
+  channel         String
+  idempotencyKey  String    @map("idempotency_key")
+  operatorType    ActorType @map("operator_type")
+  operatorId      String    @map("operator_id") @db.Uuid
+  rechargedAt     DateTime  @map("recharged_at") @db.Timestamptz(6)
+
+  meter SmartMeter @relation(fields: [meterId], references: [id], onDelete: Cascade)
+
+  @@unique([meterId, idempotencyKey])
+  @@index([meterId, rechargedAt(sort: Desc)])
+  @@map("meter_recharge_records")
+}
+
+model MeterPowerCommand {
+  id             String                  @id @default(uuid()) @db.Uuid
+  projectId      String                  @map("project_id") @db.Uuid
+  meterId        String                  @map("meter_id") @db.Uuid
+  commandType    MeterPowerCommandType   @map("command_type")
+  triggerReason  MeterPowerCommandReason @map("trigger_reason")
+  gatewayMode    MeterGatewayMode        @map("gateway_mode")
+  status         MeterPowerCommandStatus
+  idempotencyKey String                  @map("idempotency_key")
+  errorCode      String?                 @map("error_code")
+  executedAt     DateTime                @map("executed_at") @db.Timestamptz(6)
+
+  meter SmartMeter @relation(fields: [meterId], references: [id], onDelete: Cascade)
+
+  @@unique([meterId, idempotencyKey])
+  @@map("meter_power_commands")
 }
