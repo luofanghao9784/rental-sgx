@@ -6,7 +6,7 @@ import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, 
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { PropertyReadService } from './property-read.service';
-import type { ProjectCreateInput } from './property-write.schemas';
+import type { BuildingCreateInput, ProjectCreateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -16,6 +16,37 @@ interface IdempotentResult<T> { fingerprint: string; value: T; }
 // 幂等指纹只做「同一 Idempotency-Key 的载荷是否一致」的相等比较，无需密码学摘要；
 // 载荷由 Zod 严格模式解析、键顺序固定，直接序列化即可得到稳定指纹。
 const fingerprint = (payload: unknown): string => JSON.stringify(payload);
+
+export interface BuildingPayload {
+  id: string;
+  projectId: string;
+  code: string;
+  name: string;
+  floorCount: number;
+  roomsPerFloor: number;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function mapUniqueViolation(error: unknown, errorCode: string, message: string): never {
+  if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+    throw new DomainHttpException(409, errorCode, message);
+  }
+  throw error;
+}
+
+const toBuildingPayload = (building: { id: string; projectId: string; code: string; name: string; floorCount: number; roomsPerFloor: number; version: number; createdAt: Date; updatedAt: Date }): BuildingPayload => ({
+  id: building.id,
+  projectId: building.projectId,
+  code: building.code,
+  name: building.name,
+  floorCount: building.floorCount,
+  roomsPerFloor: building.roomsPerFloor,
+  version: building.version,
+  createdAt: building.createdAt.toISOString(),
+  updatedAt: building.updatedAt.toISOString(),
+});
 
 function assertIdempotentResult<T>(result: IdempotentResult<T>, expectedFingerprint: string): T {
   if (result.fingerprint !== expectedFingerprint) {
@@ -76,5 +107,27 @@ export class PropertyWriteService {
       },
     });
     return this.readService.getProjectDetail(assertIdempotentResult(result, expectedFingerprint));
+  }
+
+  async createBuilding(projectId: string, input: BuildingCreateInput, idempotencyKey: string | undefined): Promise<BuildingPayload> {
+    const expectedFingerprint = fingerprint({ kind: 'building:create', projectId, ...input });
+    const result = await executeGuardedWrite<IdempotentResult<BuildingPayload>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'building', resourceId: `${projectId}:${input.code}` },
+      idempotencyScope: 'property:building:create',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        try {
+          const building = await tx.client.building.create({
+            data: { projectId, code: input.code, name: input.name, floorCount: input.floorCount, roomsPerFloor: input.roomsPerFloor },
+          });
+          return { fingerprint: expectedFingerprint, value: toBuildingPayload(building) };
+        } catch (error) {
+          return mapUniqueViolation(error, 'BUILDING_CODE_DUPLICATED', '楼栋编号在项目内重复');
+        }
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
   }
 }
