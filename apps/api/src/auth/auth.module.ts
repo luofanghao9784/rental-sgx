@@ -5,6 +5,7 @@ import { PrismaService } from '../common/prisma.service';
 import { AuthController, StaffStatusController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { InternalAuthGuard } from './internal-auth.guard';
+import { ProjectScopeGuard, RbacPermissionGuard } from './rbac.guards';
 
 @Module({})
 export class AuthModule {
@@ -12,7 +13,17 @@ export class AuthModule {
     return {
       module: AuthModule,
       controllers: [AuthController, StaffStatusController],
-      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock ?? new SystemClock() }, AuthService, InternalAuthGuard, { provide: APP_GUARD, useClass: InternalAuthGuard }],
+      providers: [
+        PrismaService,
+        { provide: CLOCK_PORT, useValue: clock ?? new SystemClock() },
+        AuthService,
+        InternalAuthGuard,
+        RbacPermissionGuard,
+        ProjectScopeGuard,
+        { provide: APP_GUARD, useClass: InternalAuthGuard },
+        { provide: APP_GUARD, useClass: RbacPermissionGuard },
+        { provide: APP_GUARD, useClass: ProjectScopeGuard },
+      ],
       exports: [AuthService, CLOCK_PORT],
     };
   }

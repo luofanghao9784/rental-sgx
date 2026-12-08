@@ -8,6 +8,7 @@ import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { decryptPii, sha256Hex, signAuthJwt, verifyAuthJwt, verifyPassword } from './auth-crypto';
 import { ACCESS_TOKEN_AUDIENCE, type AuthProfilePayload, DEFAULT_ACCESS_TTL_SECONDS, DEFAULT_REFRESH_TTL_SECONDS, type InternalActorContext, REFRESH_TOKEN_AUDIENCE } from './auth.constants';
+import { permissionsForRoles } from './permission-matrix';
 
 const ttl = (name: string, fallback: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback; };
 
@@ -21,8 +22,8 @@ export class AuthService {
   }
 
   private buildProfile(staff: { id: string; nameCipher: string; dataScopeMode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS'; roleBindings: { roleCode: 'LEASING' | 'FINANCE' | 'BUSINESS_MANAGER' | 'REGIONAL_MANAGER' }[]; projectScopes: { projectId: string }[] }, sessionId: string): AuthProfilePayload {
-    const projectIds = staff.projectScopes.map((p) => p.projectId);
-    return { memberId: staff.id, sessionId, displayName: maskName(decryptPii(staff.nameCipher)), accountStatus: 'ACTIVE', roles: staff.roleBindings.map((r) => r.roleCode), projectId: projectIds[0] ?? null, projectName: null, projectScope: { mode: staff.dataScopeMode, projectIds }, permissions: [] };
+    const projectIds = staff.projectScopes.map((p) => p.projectId), roles = staff.roleBindings.map((r) => r.roleCode);
+    return { memberId: staff.id, sessionId, displayName: maskName(decryptPii(staff.nameCipher)), accountStatus: 'ACTIVE', roles, projectId: projectIds[0] ?? null, projectName: null, projectScope: { mode: staff.dataScopeMode, projectIds }, permissions: permissionsForRoles(roles) };
   }
 
   private issueTokenPair(staffId: string, sessionId: string, tokenVersion: number, nowSec: number) {
