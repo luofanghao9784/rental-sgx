@@ -14,7 +14,8 @@ set -eu
 
 APP_DIR=/app
 API_DIR="$APP_DIR/api-runtime"
-PGDATA="${PGDATA:-$APP_DIR/.pgdata}"
+# postgres 官方镜像内建 PGDATA=/var/lib/postgresql/data（postgres 用户所有），必须强制覆盖为 nextjs 可写目录。
+PGDATA="$APP_DIR/.pgdata"
 PGPORT="${PGPORT:-5432}"
 DB_NAME="${STAGING_DB_NAME:-rental_sgx}"
 MIGRATOR_ROLE=sgx_migrator
