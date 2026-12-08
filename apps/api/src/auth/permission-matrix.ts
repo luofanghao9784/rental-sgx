@@ -56,7 +56,7 @@ export const PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('performance:manage', '#20', [DENY, ALLOW, DENY, ALLOW]),
   row('entrust:report_export', '#19', [PENDING, PENDING, PENDING, PENDING]),
   row('document:view_original', '#19/#50', [PENDING, PENDING, PENDING, PENDING]),
-  row('staff:manage', '#51', [PENDING, PENDING, PENDING, PENDING], false),
+  row('staff:manage', '#51', [DENY, DENY, DENY, ALLOW], false),
 ];
 
 /**

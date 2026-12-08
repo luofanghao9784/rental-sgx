@@ -164,8 +164,8 @@ describe('员工角色与项目范围分配（真 PG 集成）', () => {
     await expectDomainError(service.updateStaffProjectScopes(targetStaffId, { mode: 'ALL_PROJECTS', projectIds: [], expectedVersion: 0 }, { 'idempotency-key': idemKey('resigned') }, operatorId), 409, 'CONFLICT');
   });
 
-  it('分配接口受 staff:manage 保护：矩阵待确认期间一律 fail-closed 403 且零写入', async () => {
-    const token = (await login(operatorUsername)).accessToken;
+  it('分配接口受 staff:manage 保护：非管理员 403 且零写入，REGIONAL_MANAGER 可写（P-01 §3.3 已固化 ALLOW）', async () => {
+    const token = (await login(targetUsername)).accessToken;
     const roles = await req('PUT', `/api/v1/staff/${targetStaffId}/roles`, { token, headers: { 'idempotency-key': idemKey('http-roles') }, body: { roleCodes: ['FINANCE'], expectedVersion: 0 } });
     expect(roles.status).toBe(403);
     expect(roles.body).toMatchObject({ success: false, error: { code: 'AUTH_FORBIDDEN' } });
@@ -173,6 +173,15 @@ describe('员工角色与项目范围分配（真 PG 集成）', () => {
     expect(scopes.status).toBe(403);
     expect(scopes.body.error?.code).toBe('AUTH_FORBIDDEN');
     expect((await prisma.staffAccount.findUniqueOrThrow({ where: { id: targetStaffId } })).version).toBe(0);
+
+    // 新增：#288 拍板后 staff:manage 仅 REGIONAL_MANAGER 为 ALLOW，管理员侧全部放行。
+    const operatorToken = (await login(operatorUsername)).accessToken;
+    const allowedRoles = await req('PUT', `/api/v1/staff/${targetStaffId}/roles`, { token: operatorToken, headers: { 'idempotency-key': idemKey('http-roles-200') }, body: { roleCodes: ['FINANCE'], expectedVersion: 0 } });
+    expect(allowedRoles.status).toBe(200);
+    expect(allowedRoles.body.data).toMatchObject({ staffId: targetStaffId, roles: ['FINANCE'], version: 1 });
+    const allowedScopes = await req('PUT', `/api/v1/staff/${targetStaffId}/project-scopes`, { token: operatorToken, headers: { 'idempotency-key': idemKey('http-scopes-200') }, body: { mode: 'ASSIGNED_PROJECTS', projectIds: [projectAId], expectedVersion: 1 } });
+    expect(allowedScopes.status).toBe(200);
+    expect(allowedScopes.body.data).toMatchObject({ staffId: targetStaffId, projectScope: { mode: 'ASSIGNED_PROJECTS', projectIds: [projectAId] }, version: 2 });
   });
 
   it('登录与 /me 的 permissions 仅含已固化 ALLOW 操作码，多角色合并待确认期间为空', async () => {
