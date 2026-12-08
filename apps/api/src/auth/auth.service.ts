@@ -1,16 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma, StaffAccountStatus } from '@prisma/client';
+import type { DataScopeMode, InternalRoleCode, Prisma, StaffAccountStatus } from '@prisma/client';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { maskName } from '@sgx/domain-rules/masking';
 import { InMemoryIdempotencyStore, PG_ADVISORY_XACT_LOCK_SQL, type HeaderContainer, extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { decryptPii, sha256Hex, signAuthJwt, verifyAuthJwt, verifyPassword } from './auth-crypto';
-import { ACCESS_TOKEN_AUDIENCE, type AuthProfilePayload, DEFAULT_ACCESS_TTL_SECONDS, DEFAULT_REFRESH_TTL_SECONDS, type InternalActorContext, REFRESH_TOKEN_AUDIENCE } from './auth.constants';
+import { ACCESS_TOKEN_AUDIENCE, type AuthProfilePayload, DEFAULT_ACCESS_TTL_SECONDS, DEFAULT_REFRESH_TTL_SECONDS, type InternalActorContext, type ProjectDataScope, REFRESH_TOKEN_AUDIENCE } from './auth.constants';
 import { permissionsForRoles } from './permission-matrix';
 
 const ttl = (name: string, fallback: number) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback; };
+
+/** 员工角色/项目范围分配后的脱敏摘要（P-01 §6.2）。 */
+export interface StaffAccessSummary { staffId: string; displayName: string; accountStatus: StaffAccountStatus; roles: InternalRoleCode[]; projectScope: ProjectDataScope; version: number; }
 
 @Injectable()
 export class AuthService {
@@ -80,6 +83,54 @@ export class AuthService {
     const staff = await this.prisma.staffAccount.findUnique({ where: { id: actor.staffId }, include: { roleBindings: true, projectScopes: true } });
     if (!staff || staff.status !== 'ACTIVE') throw new DomainHttpException(401, 'AUTH_SESSION_REVOKED', '会话已失效');
     return this.buildProfile(staff, actor.sessionId);
+  }
+
+  private staffAccessSummary(staff: { id: string; nameCipher: string; status: StaffAccountStatus }, roles: InternalRoleCode[], projectScope: ProjectDataScope, version: number): StaffAccessSummary {
+    return { staffId: staff.id, displayName: maskName(decryptPii(staff.nameCipher)), accountStatus: staff.status, roles, projectScope, version };
+  }
+
+  /** 替换员工角色绑定（P-01 §6.2）：同一事务内 advisory lock + version CAS，幂等键重放返回首次结果。 */
+  async updateStaffRoles(staffId: string, input: { roleCodes: InternalRoleCode[]; expectedVersion: number }, headers: HeaderContainer, operatorId: string): Promise<StaffAccessSummary> {
+    const idempotencyKey = extractIdempotencyKey(headers), scope = `staff:roles:${staffId}`;
+    return this.withAdvisoryLock('staff_account', staffId, async (tx) => {
+      const existing = await this.idempotencyStore.find<StaffAccessSummary>(scope, idempotencyKey);
+      if (existing) return existing.result;
+      const staff = await tx.staffAccount.findUnique({ where: { id: staffId } });
+      if (!staff) throw new DomainHttpException(404, 'NOT_FOUND', '员工账号不存在');
+      if (staff.status === 'RESIGNED') throw new DomainHttpException(409, 'CONFLICT', '已离职员工账号为终态，不可调整角色');
+      if (staff.version !== input.expectedVersion) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      const roleCodes = [...new Set(input.roleCodes)], nextVersion = staff.version + 1;
+      const updated = await tx.staffAccount.updateMany({ where: { id: staffId, version: input.expectedVersion }, data: { version: nextVersion } });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      await tx.staffRoleBinding.deleteMany({ where: { staffId } });
+      if (roleCodes.length > 0) await tx.staffRoleBinding.createMany({ data: roleCodes.map((roleCode) => ({ staffId, roleCode, createdBy: operatorId })) });
+      const projectIds = (await tx.staffProjectScope.findMany({ where: { staffId }, select: { projectId: true } })).map((p) => p.projectId);
+      const result = this.staffAccessSummary(staff, roleCodes, { mode: staff.dataScopeMode, projectIds }, nextVersion);
+      await this.idempotencyStore.save({ scope, key: idempotencyKey, result, createdAtMs: 0 });
+      return result;
+    });
+  }
+
+  /** 替换员工项目数据范围（P-01 §6.2/§3.2）：默认 ASSIGNED_PROJECTS，空 projectIds 即零权限。 */
+  async updateStaffProjectScopes(staffId: string, input: { mode: DataScopeMode; projectIds: string[]; expectedVersion: number }, headers: HeaderContainer, operatorId: string): Promise<StaffAccessSummary> {
+    const idempotencyKey = extractIdempotencyKey(headers), scope = `staff:scopes:${staffId}`;
+    return this.withAdvisoryLock('staff_account', staffId, async (tx) => {
+      const existing = await this.idempotencyStore.find<StaffAccessSummary>(scope, idempotencyKey);
+      if (existing) return existing.result;
+      const staff = await tx.staffAccount.findUnique({ where: { id: staffId } });
+      if (!staff) throw new DomainHttpException(404, 'NOT_FOUND', '员工账号不存在');
+      if (staff.status === 'RESIGNED') throw new DomainHttpException(409, 'CONFLICT', '已离职员工账号为终态，不可调整数据范围');
+      if (staff.version !== input.expectedVersion) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      const projectIds = [...new Set(input.projectIds)], nextVersion = staff.version + 1;
+      const updated = await tx.staffAccount.updateMany({ where: { id: staffId, version: input.expectedVersion }, data: { dataScopeMode: input.mode, version: nextVersion } });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
+      await tx.staffProjectScope.deleteMany({ where: { staffId } });
+      if (projectIds.length > 0) await tx.staffProjectScope.createMany({ data: projectIds.map((projectId) => ({ staffId, projectId, createdBy: operatorId })) });
+      const roles = (await tx.staffRoleBinding.findMany({ where: { staffId }, select: { roleCode: true } })).map((r) => r.roleCode);
+      const result = this.staffAccessSummary(staff, roles, { mode: input.mode, projectIds }, nextVersion);
+      await this.idempotencyStore.save({ scope, key: idempotencyKey, result, createdAtMs: 0 });
+      return result;
+    });
   }
 
   async updateStaffStatus(staffId: string, input: { status: StaffAccountStatus; reason: string; expectedVersion: number }, headers: HeaderContainer) {
