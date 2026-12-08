@@ -120,3 +120,27 @@ export const roomUpdateSchema = z
   );
 
 export type RoomUpdateInput = z.infer<typeof roomUpdateSchema>;
+
+export const furnitureCategorySchema = z.enum(['FURNITURE', 'APPLIANCE']);
+export const furnitureItemStatusSchema = z.enum(['PENDING', 'CONFIGURED']);
+
+// quantity 只做数字类型校验，整数/正整数规则交业务层抛 FURNITURE_QUANTITY_INVALID（RQ-002 §4.3）。
+const furnitureItemSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    category: furnitureCategorySchema,
+    quantity: z.number(),
+    brandModel: z.string().trim().min(1).max(200).optional(),
+    status: furnitureItemStatusSchema,
+    referenceValue: decimalMoneySchema.optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+/** PUT /rooms/:roomId/furniture-items：空数组交给业务返回 400 FURNITURE_LIST_EMPTY（RQ-002 §4.3、§7 AC-2）。 */
+export const furnitureItemsReplaceSchema = z
+  .object({ items: z.array(furnitureItemSchema).max(200), expectedVersion: z.number().int().min(0) })
+  .strict();
+
+export type FurnitureItemInput = z.infer<typeof furnitureItemSchema>;
+export type FurnitureItemsReplaceInput = z.infer<typeof furnitureItemsReplaceSchema>;

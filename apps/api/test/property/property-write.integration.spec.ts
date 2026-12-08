@@ -49,7 +49,7 @@ let migratorPrisma: PrismaService;
 let projectAId: string;
 let buildingAId: string;
 
-async function req(method: 'GET' | 'POST' | 'PATCH', url: string, opts?: { token?: string; body?: unknown; idempotencyKey?: string }) {
+async function req(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, opts?: { token?: string; body?: unknown; idempotencyKey?: string }) {
   const headers: Record<string, string> = {};
   if (opts?.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts?.body !== undefined) headers['content-type'] = 'application/json';
@@ -488,5 +488,170 @@ describe('RQ-002 房间更新：PATCH /rooms/:roomId（room:write + 项目范围
     const storedB = await prisma.room.findUniqueOrThrow({ where: { id: roomB.id } });
     expect(storedB.version).toBe(0);
     expect(storedB.areaSqm.toString()).toBe('25');
+  });
+});
+
+describe('RQ-002 家具家电清单与配完准入（§4.3、§7 AC-2）', () => {
+  let furnitureRoomId = '';
+
+  const furnitureItems = (pendingCount: number) =>
+    ['床', '衣柜', '书桌', '椅子', '沙发', '茶几', '电视', '冰箱', '洗衣机', '空调', '热水器', '油烟机', '燃气灶', '窗帘', '灯具'].map((label, index) => ({
+      name: `测试-勿用-${label}`,
+      category: index % 2 === 0 ? 'FURNITURE' : 'APPLIANCE',
+      quantity: 1,
+      status: index < pendingCount ? 'PENDING' : 'CONFIGURED',
+      ...(index === 0 ? { brandModel: '测试-勿用-品牌', referenceValue: '1200.50', note: '测试-勿用-样稿' } : {}),
+    }));
+
+  const putFurniture = async (token: string, body: unknown, idempotencyKey: string | undefined = randomUUID()) =>
+    req('PUT', `/api/v1/rooms/${furnitureRoomId}/furniture-items`, { token, body, idempotencyKey });
+
+  beforeEach(async () => {
+    const room = await prisma.room.create({
+      data: { projectId: projectAId, buildingId: buildingAId, roomNumber: `测试-勿用-FURN-${randomUUID().slice(0, 8)}`, floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' },
+    });
+    furnitureRoomId = room.id;
+  });
+
+  it('空清单 400 FURNITURE_LIST_EMPTY 且零写入', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const empty = await putFurniture(token, { items: [], expectedVersion: 0 });
+    expect(empty.status).toBe(400);
+    expect(empty.body.error?.code).toBe('FURNITURE_LIST_EMPTY');
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: furnitureRoomId } })).toBe(0);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: furnitureRoomId } });
+    expect(stored.furnitureVersion).toBe(0);
+    expect(stored.version).toBe(0);
+  });
+
+  it('15 项缺 3 项：readiness=false、missingCount=3，审计与保存同事务落库', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const put = await putFurniture(token, { items: furnitureItems(3), expectedVersion: 0 });
+    expect(put.status).toBe(200);
+    const payload = put.body.data as { status: string; readiness: boolean; missingCount: number; furnitureVersion: number; isDraftSample: boolean; items: unknown[]; version: number };
+    expect(payload.status).toBe('UNCLEARED');
+    expect(payload.readiness).toBe(false);
+    expect(payload.missingCount).toBe(3);
+    expect(payload.furnitureVersion).toBe(1);
+    expect(payload.isDraftSample).toBe(true);
+    expect(payload.items).toHaveLength(15);
+    expect(payload.version).toBe(1);
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: furnitureRoomId } })).toBe(15);
+    const audits = await prisma.auditLog.findMany({ where: { resourceId: furnitureRoomId } });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].actionCode).toBe('room:furniture_update');
+    expect(audits[0].resourceType).toBe('ROOM');
+    expect(audits[0].projectId).toBe(projectAId);
+    expect(audits[0].amountBefore).toBeNull();
+    const after = audits[0].afterSnapshot as { missingCount: number; itemCount: number };
+    expect(after.missingCount).toBe(3);
+    expect(after.itemCount).toBe(15);
+  });
+
+  it('全配完 readiness=true 即可放行；已就绪 AVAILABLE 房新增未配项回退 readiness 并联动房态 UNCLEARED（room:status_change 审计）', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    await prisma.room.update({ where: { id: furnitureRoomId }, data: { status: 'AVAILABLE', readiness: true } });
+    const ready = await putFurniture(token, { items: furnitureItems(0), expectedVersion: 0 });
+    expect(ready.status).toBe(200);
+    const readyData = ready.body.data as { status: string; readiness: boolean; missingCount: number; version: number };
+    expect(readyData.status).toBe('AVAILABLE');
+    expect(readyData.readiness).toBe(true);
+    expect(readyData.missingCount).toBe(0);
+    expect(readyData.version).toBe(1);
+    const rollback = await putFurniture(token, { items: furnitureItems(1), expectedVersion: 1 });
+    expect(rollback.status).toBe(200);
+    const rollbackData = rollback.body.data as { status: string; readiness: boolean; version: number };
+    expect(rollbackData.status).toBe('UNCLEARED');
+    expect(rollbackData.readiness).toBe(false);
+    expect(rollbackData.version).toBe(2);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: furnitureRoomId } });
+    expect(stored.status).toBe('UNCLEARED');
+    expect(stored.readiness).toBe(false);
+    expect(stored.version).toBe(2);
+    const statusAudits = await prisma.auditLog.findMany({ where: { resourceId: furnitureRoomId, actionCode: 'room:status_change' } });
+    expect(statusAudits).toHaveLength(1);
+    const after = statusAudits[0].afterSnapshot as { status: string; reason: string };
+    expect(after.status).toBe('UNCLEARED');
+    expect(after.reason).toBe('FURNITURE_READINESS_ROLLBACK');
+  });
+
+  it('幂等键缺失/过短 400 零写入；同键重放不重复递增；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const body = { items: furnitureItems(0), expectedVersion: 0 };
+    const missing = await req('PUT', `/api/v1/rooms/${furnitureRoomId}/furniture-items`, { token, body });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const tooShort = await putFurniture(token, body, 'short-key');
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: furnitureRoomId } })).toBe(0);
+    const key = randomUUID();
+    const first = await putFurniture(token, body, key);
+    expect(first.status).toBe(200);
+    const replay = await putFurniture(token, body, key);
+    expect(replay.status).toBe(200);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: furnitureRoomId } });
+    expect(stored.furnitureVersion).toBe(1);
+    expect(stored.version).toBe(1);
+    const conflict = await putFurniture(token, { items: furnitureItems(1), expectedVersion: 0 }, key);
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('quantity=0 400、重名 409、OCCUPIED 房 409 锁定、陈旧 expectedVersion 409 VERSION_CONFLICT、非法载荷 400', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const quantity = await putFurniture(token, { items: [{ name: '测试-勿用-床', category: 'FURNITURE', quantity: 0, status: 'CONFIGURED' }], expectedVersion: 0 });
+    expect(quantity.status).toBe(400);
+    expect(quantity.body.error?.code).toBe('FURNITURE_QUANTITY_INVALID');
+    const duplicated = await putFurniture(token, { items: [{ name: '测试-勿用-床', category: 'FURNITURE', quantity: 1, status: 'CONFIGURED' }, { name: '测试-勿用-床', category: 'APPLIANCE', quantity: 1, status: 'CONFIGURED' }], expectedVersion: 0 });
+    expect(duplicated.status).toBe(409);
+    expect(duplicated.body.error?.code).toBe('FURNITURE_ITEM_DUPLICATED');
+    const first = await putFurniture(token, { items: furnitureItems(0), expectedVersion: 0 });
+    expect(first.status).toBe(200);
+    const stale = await putFurniture(token, { items: furnitureItems(1), expectedVersion: 0 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('VERSION_CONFLICT');
+    await prisma.room.update({ where: { id: furnitureRoomId }, data: { status: 'OCCUPIED' } });
+    const locked = await putFurniture(token, { items: furnitureItems(0), expectedVersion: 1 });
+    expect(locked.status).toBe(409);
+    expect(locked.body.error?.code).toBe('ROOM_OCCUPIED_FURNITURE_LOCKED');
+    for (const payload of [
+      { items: [{ name: '测试-勿用-床', category: 'FURNITURE', quantity: 1, status: 'CONFIGURED', referenceValue: 1200.5 }], expectedVersion: 1 },
+      { items: furnitureItems(0), expectedVersion: 1, unknownField: true },
+    ]) {
+      const res = await putFurniture(token, payload);
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VALIDATION_ERROR');
+    }
+  });
+
+  it('跨项目/不存在房间统一 403 AUTH_FORBIDDEN；FINANCE 403；未认证 401；vacantDays 400 且零写入', async () => {
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PB-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const buildingB = await prisma.building.create({ data: { projectId: projectB.id, code: '16栋', name: '测试-勿用-16栋', floorCount: 28, roomsPerFloor: 8 } });
+    const roomB = await prisma.room.create({ data: { projectId: projectB.id, buildingId: buildingB.id, roomNumber: '测试-勿用-B-01', floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' } });
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    for (const roomId of [roomB.id, randomUUID()]) {
+      const put = await req('PUT', `/api/v1/rooms/${roomId}/furniture-items`, { token: assignedToken, body: { items: furnitureItems(0), expectedVersion: 0 }, idempotencyKey: randomUUID() });
+      expect(put.status).toBe(403);
+      expect(put.body.error?.code).toBe('AUTH_FORBIDDEN');
+      expect(put.body.data).toBeUndefined();
+    }
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const finance = await req('PUT', `/api/v1/rooms/${furnitureRoomId}/furniture-items`, { token: financeToken, body: { items: furnitureItems(0), expectedVersion: 0 }, idempotencyKey: randomUUID() });
+    expect(finance.status).toBe(403);
+    expect(finance.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauth = await req('PUT', `/api/v1/rooms/${furnitureRoomId}/furniture-items`, { body: { items: furnitureItems(0), expectedVersion: 0 }, idempotencyKey: randomUUID() });
+    expect(unauth.status).toBe(401);
+    expect(unauth.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    const leasing = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    for (const payload of [{ items: furnitureItems(0), expectedVersion: 0, vacantDays: 3 }, { items: furnitureItems(0), expectedVersion: 0, meta: { vacant_days: 3 } }]) {
+      const res = await req('PUT', `/api/v1/rooms/${furnitureRoomId}/furniture-items`, { token: leasing, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VACANT_DAYS_READONLY');
+    }
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: roomB.id } })).toBe(0);
+    expect(await prisma.roomFurnitureItem.count({ where: { roomId: furnitureRoomId } })).toBe(0);
+    const storedB = await prisma.room.findUniqueOrThrow({ where: { id: roomB.id } });
+    expect(storedB.version).toBe(0);
   });
 });
