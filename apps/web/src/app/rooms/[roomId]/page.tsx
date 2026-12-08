@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Lock, Wifi } from 'lucide-react';
+import { AuditTimeline, type AuditTimelineEntry } from '@/components/audit-timeline';
 import { isPrototypeMode } from '@/components/auth-provider';
 import { RoomPricingPanel } from '@/components/property/room-pricing-panel';
 import { RoomStatusPill } from '@/components/prototype/room-status';
@@ -16,6 +17,7 @@ import {
   SectionCard,
   StatusPill,
 } from '@/components/prototype/ui';
+import type { RoomPricingDetail } from '@/lib/property-pricing-client';
 import { EXAMPLE_AREA, EXAMPLE_MONTHLY_RENT, EXAMPLE_UNIT_PRICE, FURNISHING_LIST_NAME } from '@/prototype/dataset';
 import { formatArea, formatMoney, formatUnitPrice } from '@/prototype/format';
 import {
@@ -32,17 +34,64 @@ import { usePrototypeState } from '@/prototype/store';
 export default function RoomDetailPage() {
   const params = useParams<{ roomId: string }>();
   const roomId = decodeURIComponent(params.roomId ?? '');
+  const prototype = isPrototypeMode();
   const { dataset } = usePrototypeState();
   const room = dataset.rooms.find((item) => item.id === roomId);
   const suggestion = room ? suggestedRent(room) : null;
 
   const [rentInput, setRentInput] = useState(suggestion ?? '');
   const [showMissingOnly, setShowMissingOnly] = useState(false);
+  const [auditLogsByRoom, setAuditLogsByRoom] = useState<Record<string, AuditTimelineEntry[]>>({});
 
   // 换房间时把定价输入框重置成新房间的建议值。
   useEffect(() => {
     setRentInput(suggestion ?? '');
   }, [roomId, suggestion]);
+
+  const pricingDetail = useMemo<RoomPricingDetail | null>(() => {
+    if (!room) return null;
+    const isLocked = room.status === 'OCCUPIED';
+    return {
+      roomId: room.id,
+      areaSqm: room.area,
+      areaPending: true,
+      isFurnishedDecoration: true,
+      readiness: room.furnishingCompleted,
+      unitPrice: room.exampleUnitPrice ?? null,
+      monthlyRent: room.monthlyRent,
+      pricingStatus: isLocked ? 'LOCKED_BY_CONTRACT' : room.monthlyRent ? 'PRICED' : 'UNPRICED',
+      effectivePolicy: {
+        unitPriceMin: '16.00',
+        unitPriceMax: '18.00',
+        publicUnitPrice: null,
+        assessedRent: null,
+        refinedRentCapRatio: '0.8000',
+        sourceScope: 'PROJECT',
+        keySources: { unitPriceMin: 'PROJECT', unitPriceMax: 'PROJECT', refinedRentCapRatio: 'PROJECT' },
+      },
+      pendingCollectionFields: ['publicUnitPrice', 'assessedRent'],
+      version: room.monthlyRent ? 1 : null,
+    };
+  }, [room]);
+
+  const auditEntries = useMemo<AuditTimelineEntry[]>(() => {
+    if (!room) return [];
+    const base: AuditTimelineEntry[] = [
+      {
+        id: `audit-create-${room.id}`,
+        occurredAt: '2026-12-08T01:00:00Z',
+        actorName: '测试-勿用-租赁专员',
+        actionCode: 'room:create',
+        actionLabel: '房间建档初始化',
+        resourceType: 'ROOM',
+        resourceId: room.id,
+        outcome: 'SUCCESS',
+        afterSummary: `${room.layout} · ${room.area} ㎡`,
+        reason: '测试-勿用·15/16栋基线建档',
+      },
+    ];
+    return [...(auditLogsByRoom[room.id] ?? []), ...base];
+  }, [auditLogsByRoom, room]);
 
   if (!room) {
     return (
@@ -249,16 +298,8 @@ export default function RoomDetailPage() {
           </div>
         </SectionCard>
 
-        {!isPrototypeMode() ? (
-          <RoomPricingPanel
-            initialDetail={{
-              roomId: room.id, areaSqm: room.area, areaPending: true, isFurnishedDecoration: true, readiness: room.furnishingCompleted,
-              unitPrice: room.exampleUnitPrice ?? null, monthlyRent: room.monthlyRent,
-              pricingStatus: locked ? 'LOCKED_BY_CONTRACT' : room.monthlyRent ? 'PRICED' : 'UNPRICED',
-              effectivePolicy: { unitPriceMin: '16.00', unitPriceMax: '18.00', publicUnitPrice: null, assessedRent: null, refinedRentCapRatio: '0.8000', sourceScope: 'PROJECT', keySources: { unitPriceMin: 'PROJECT', unitPriceMax: 'PROJECT', refinedRentCapRatio: 'PROJECT' } },
-              pendingCollectionFields: ['publicUnitPrice', 'assessedRent'], version: room.monthlyRent ? 1 : null,
-            }}
-          />
+        {!prototype && pricingDetail ? (
+          <RoomPricingPanel initialDetail={pricingDetail} />
         ) : (
           <SectionCard title="定价与招租">
           {locked ? (
@@ -364,6 +405,42 @@ export default function RoomDetailPage() {
           </SectionCard>
         )}
       </div>
+
+      {prototype && pricingDetail ? (
+        <RoomPricingPanel
+          initialDetail={pricingDetail}
+          prototypeMode
+          onPrototypeSubmit={(monthlyRent, unitPrice, reason) => {
+            const prevRent = room.monthlyRent ?? '0.00';
+            priceRoom(room.id, monthlyRent);
+            setAuditLogsByRoom((prev) => ({
+              ...prev,
+              [room.id]: [
+                {
+                  id: `audit-pricing-${room.id}-${(prev[room.id]?.length ?? 0) + 1}`,
+                  occurredAt: '2026-12-08T08:30:00Z',
+                  actorName: '测试-勿用-租赁负责人',
+                  actionCode: 'pricing:room_rent_update',
+                  actionLabel: '房间租金定价提交',
+                  resourceType: 'ROOM',
+                  resourceId: room.id,
+                  outcome: 'SUCCESS',
+                  beforeSummary: prevRent === '0.00' ? '未定价' : `${prevRent} 元/月`,
+                  afterSummary: `${unitPrice} 元/㎡/月 → ${monthlyRent} 元/月`,
+                  amountBefore: prevRent,
+                  amountAfter: monthlyRent,
+                  reason,
+                },
+                ...(prev[room.id] ?? []),
+              ],
+            }));
+          }}
+        />
+      ) : null}
+
+      <SectionCard title="操作审计时间轴（P-03）" testId="room-audit-section">
+        <AuditTimeline entries={auditEntries} />
+      </SectionCard>
     </div>
   );
 }

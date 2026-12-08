@@ -1,5 +1,6 @@
 'use client';
 
+import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Building2 } from 'lucide-react';
 import { isPrototypeMode } from '@/components/auth-provider';
@@ -82,7 +83,15 @@ export default function ProjectsPage() {
           contractedAreaSqm: project.contractedArea,
           cumulativeHandoverAreaSqm: project.contractedArea,
           version: 0,
-          batches: [],
+          batches: [
+            {
+              id: 'batch-01',
+              batchNo: '测试-勿用·批次-01',
+              handoverDate: project.handoverDate,
+              areaSqm: project.contractedArea,
+              cumulativeAreaSqm: project.contractedArea,
+            },
+          ],
         }}
         occupancy={occupancy}
         prototypeMode={isPrototypeMode()}
