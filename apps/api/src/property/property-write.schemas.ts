@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { DomainHttpException } from '../common/http-envelope';
+
+// RQ-002 §4.1：金额/面积 Decimal(14,2)、比率 Decimal(14,4)，JSON 一律十进制字符串，拒绝 JSON number。
+const MONEY_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/;
+const RATE_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/;
+
+function isNaturalDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export const isoDateSchema = z.string().refine(isNaturalDate, '日期必须为合法的 YYYY-MM-DD 自然日');
+export const decimalMoneySchema = z.string().regex(MONEY_PATTERN, '金额/面积必须为最多 2 位小数的十进制字符串（禁止 JSON number）');
+export const decimalRateSchema = z.string().regex(RATE_PATTERN, '比率必须为最多 4 位小数的十进制字符串（禁止 JSON number）');
+
+const VACANT_DAYS_KEYS = new Set(['vacantdays', 'vacant_days']);
+function containsVacantDays(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsVacantDays);
+  if (value !== null && typeof value === 'object') {
+    for (const [key, nested] of Object.entries(value)) {
+      if (VACANT_DAYS_KEYS.has(key.toLowerCase()) || containsVacantDays(nested)) return true;
+    }
+  }
+  return false;
+}
+
+/** vacant_days 为只读计算字段（RQ-002 §4.5），任意写接口载荷出现即 400 VACANT_DAYS_READONLY。 */
+export function assertNoVacantDays(payload: unknown): void {
+  if (containsVacantDays(payload)) throw new DomainHttpException(400, 'VACANT_DAYS_READONLY', 'vacant_days 为只读计算字段，禁止写入');
+}
+
+export const projectCreateSchema = z
+  .object({
+    code: z.string().trim().min(1).max(64),
+    name: z.string().trim().min(1).max(200),
+    contractedAreaSqm: decimalMoneySchema,
+    handoverDate: isoDateSchema,
+    firstBatchPriceLow: decimalMoneySchema.optional(),
+    firstBatchPriceHigh: decimalMoneySchema.optional(),
+    occupancyTarget: decimalRateSchema.optional(),
+    firstBatchReleaseCount: z.number().int().min(0).optional(),
+  })
+  .strict();
+
+export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;

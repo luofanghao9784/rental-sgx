@@ -57,6 +57,7 @@ export const PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('entrust:report_export', '#19', [PENDING, PENDING, PENDING, PENDING]),
   row('document:view_original', '#19/#50', [PENDING, PENDING, PENDING, PENDING]),
   row('staff:manage', '#51', [PENDING, PENDING, PENDING, PENDING], false),
+  row('project:create', '#56', [PENDING, DENY, PENDING, PENDING], false),
 ];
 
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
