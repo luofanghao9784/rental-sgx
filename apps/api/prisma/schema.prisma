@@ -113,3 +113,114 @@ model StaffSession {
   @@index([staffId, status])
   @@map("staff_sessions")
 }
+
+enum ActorType {
+  INTERNAL_STAFF
+  EXTERNAL_SUBJECT
+  SYSTEM
+}
+
+enum FileBizType {
+  TENANT_ID_ORIGINAL
+  TENANT_QUALIFICATION_DOC
+  CONTRACT_SCAN
+  REPAIR_PHOTO
+  CHECKOUT_INSPECTION_PHOTO
+  PROPERTY_ATTACHMENT
+}
+
+enum FileSensitivity {
+  GENERAL_ATTACHMENT
+  ORIGINAL_DOCUMENT
+}
+
+enum FileScanStatus {
+  PENDING_SCAN
+  CLEAN
+  INFECTED
+  QUARANTINED
+}
+
+enum FileLifecycleStatus {
+  ACTIVE
+  SOFT_DELETED
+  EXPIRED_ARCHIVED
+  PURGED
+}
+
+enum OriginalGrantStatus {
+  ACTIVE
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
+model FileAsset {
+  id                     String              @id @default(uuid()) @db.Uuid
+  projectId              String              @map("project_id") @db.Uuid
+  roomId                 String?             @map("room_id") @db.Uuid
+  bizType                FileBizType         @map("biz_type")
+  bizRefId               String?             @map("biz_ref_id") @db.Uuid
+  sensitivity            FileSensitivity
+  originalFilenameCipher String              @map("original_filename_cipher")
+  safeDisplayName        String              @map("safe_display_name")
+  storageProvider        String              @map("storage_provider")
+  objectKey              String              @unique @map("object_key")
+  quarantineObjectKey    String?             @map("quarantine_object_key")
+  mimeType               String              @map("mime_type")
+  extension              String
+  sizeBytes              BigInt              @map("size_bytes")
+  sha256                 String              @db.Char(64)
+  encryptionMode         String              @map("encryption_mode")
+  kmsKeyId               String?             @map("kms_key_id")
+  scanStatus             FileScanStatus      @default(PENDING_SCAN) @map("scan_status")
+  scanEngine             String?             @map("scan_engine")
+  scannedAt              DateTime?           @map("scanned_at") @db.Timestamptz
+  scanDetailCode         String?             @map("scan_detail_code")
+  lifecycleStatus        FileLifecycleStatus @default(ACTIVE) @map("lifecycle_status")
+  retentionExpiresAt     DateTime?           @map("retention_expires_at") @db.Timestamptz
+  legalHold              Boolean             @default(false) @map("legal_hold")
+  legalHoldReason        String?             @map("legal_hold_reason")
+  uploadedByActorType    ActorType           @map("uploaded_by_actor_type")
+  uploadedByActorId      String              @map("uploaded_by_actor_id")
+  uploadedAt             DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz
+  deletedAt              DateTime?           @map("deleted_at") @db.Timestamptz
+  deletedByActorId       String?             @map("deleted_by_actor_id")
+  purgedAt               DateTime?           @map("purged_at") @db.Timestamptz
+  idempotencyKey         String              @map("idempotency_key")
+  version                Int                 @default(0)
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  originalAccessGrants FileOriginalAccessGrant[]
+
+  @@unique([projectId, uploadedByActorType, uploadedByActorId, idempotencyKey])
+  @@index([projectId, bizType, lifecycleStatus])
+  @@index([projectId, roomId])
+  @@index([lifecycleStatus, legalHold, retentionExpiresAt])
+  @@index([scanStatus, uploadedAt])
+  @@map("file_assets")
+}
+
+model FileOriginalAccessGrant {
+  id               String              @id @default(uuid()) @db.Uuid
+  fileId           String              @map("file_id") @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  granteeActorType ActorType           @default(EXTERNAL_SUBJECT) @map("grantee_actor_type")
+  granteeActorId   String              @map("grantee_actor_id")
+  grantedByStaffId String              @map("granted_by_staff_id") @db.Uuid
+  reason           String
+  status           OriginalGrantStatus @default(ACTIVE)
+  expiresAt        DateTime            @map("expires_at") @db.Timestamptz
+  consumedAt       DateTime?           @map("consumed_at") @db.Timestamptz
+  revokedAt        DateTime?           @map("revoked_at") @db.Timestamptz
+  version          Int                 @default(0)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  file FileAsset @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([fileId, granteeActorId, status])
+  @@index([projectId, status, expiresAt])
+  @@map("file_original_access_grants")
+}
