@@ -19,17 +19,18 @@ import {
   Menu,
   Receipt,
   RotateCcw,
-  Settings,
   Smartphone,
   UserCog,
   Users,
+  UsersRound,
   Wrench,
   X,
 } from 'lucide-react';
 import { isDateStr } from '@/prototype/date';
 import { roleName } from '@/prototype/role';
 import { resetDemo, setToday, usePrototypeState } from '@/prototype/store';
-import { useAuth } from './auth-provider';
+import { normalizeRoleCodes, resolveStaffAccess, STAFF_SETTINGS_PATH, type StaffAccessDecision } from '@/lib/staff-admin';
+import { isPrototypeMode, useAuth, type AuthProfile } from './auth-provider';
 import { NotificationCenterDrawer } from './notification-center-drawer';
 import { useWorkspaceTabs } from './workspace-tabs-provider';
 
@@ -90,6 +91,10 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    title: '设置',
+    items: [{ href: STAFF_SETTINGS_PATH, label: '员工与权限', icon: UsersRound }],
+  },
+  {
     title: '本轮不做',
     items: [
       { href: '/mobile', label: '租客手机端', icon: Smartphone, disabled: true, disabledReason: 'M1 交付，本轮不做内容' },
@@ -98,7 +103,6 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/paper', label: '纸质件领用', icon: FileStack, disabled: true, disabledReason: 'M1 交付，本轮不做内容' },
       { href: '/repairs', label: '报修', icon: Wrench, disabled: true, disabledReason: 'M1 交付，本轮不做内容' },
       { href: '/meters', label: '智能电表管理', icon: Gauge, disabled: true, disabledReason: 'M1 交付，本轮不做内容' },
-      { href: '/settings', label: '规则设置', icon: Settings, disabled: true, disabledReason: '规则配置页本轮不做内容' },
     ],
   },
 ];
@@ -109,11 +113,12 @@ function isActive(pathname: string, href: string): boolean {
 }
 
 /** 同一路由被多个前缀命中时取最长前缀，避免 `/rooms/list` 同时点亮 `/rooms`。 */
-function activeHref(pathname: string): string | null {
+function activeHref(pathname: string, staffAccess: StaffAccessDecision): string | null {
   let best: string | null = null;
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {
       if (item.disabled) continue;
+      if (item.href === STAFF_SETTINGS_PATH && !staffAccess.allowed) continue;
       if (!isActive(pathname, item.href)) continue;
       if (best === null || item.href.length > best.length) best = item.href;
     }
@@ -123,10 +128,12 @@ function activeHref(pathname: string): string | null {
 
 function NavList({
   current,
+  staffAccess,
   onOpen,
   onNavigate,
 }: {
   current: string | null;
+  staffAccess: StaffAccessDecision;
   onOpen: (href: string, title?: string) => void;
   onNavigate?: () => void;
 }) {
@@ -137,11 +144,12 @@ function NavList({
           <span className="mw-nav-group-label">{group.title}</span>
           {group.items.map((item) => {
             const Icon = item.icon;
-            if (item.disabled) {
+            const lockedByRole = item.href === STAFF_SETTINGS_PATH && !staffAccess.allowed;
+            if (item.disabled || lockedByRole) {
               return (
                 <span
                   key={item.href}
-                  title={item.disabledReason}
+                  title={lockedByRole ? staffAccess.message ?? undefined : item.disabledReason}
                   aria-disabled="true"
                   data-testid={`nav-disabled-${item.href.replace(/\//g, '-')}`}
                   className="mw-nav-item mw-nav-item-disabled"
@@ -185,7 +193,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { profile, status, signOut } = useAuth();
   const { tabs, activeKey, openTab, closeTab } = useWorkspaceTabs();
   const { today, role } = usePrototypeState();
-  const current = activeHref(pathname);
+  const prototypeMode = isPrototypeMode();
+  const staffRoleCodes = prototypeMode
+    ? [role]
+    : normalizeRoleCodes((profile as (AuthProfile & { roles?: unknown }) | null)?.roles);
+  const staffAccess = resolveStaffAccess(staffRoleCodes);
+  const current = activeHref(pathname, staffAccess);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -299,7 +312,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <nav aria-label="主导航" className="mw-sidebar hidden shrink-0 flex-col md:flex">
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <NavList current={current} onOpen={openTab} />
+            <NavList current={current} staffAccess={staffAccess} onOpen={openTab} />
           </div>
           <div className="border-t border-mw-line p-3">
             <div className="flex items-center justify-between rounded-mw-md bg-mw-surfaceSubtle px-2.5 py-2">
@@ -390,7 +403,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
-              <NavList current={current} onOpen={openTab} onNavigate={() => setMobileNavOpen(false)} />
+              <NavList current={current} staffAccess={staffAccess} onOpen={openTab} onNavigate={() => setMobileNavOpen(false)} />
             </div>
           </div>
         </div>

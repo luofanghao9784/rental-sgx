@@ -51,6 +51,7 @@ const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
   { prefix: '/checkouts/', title: '退租详情' },
   { prefix: '/checkouts', title: '退租管理' },
   { prefix: '/approvals', title: '审批中心' },
+  { prefix: '/settings/staff', title: '员工与权限' },
   { prefix: '/settings', title: '规则设置' },
 ];
 
