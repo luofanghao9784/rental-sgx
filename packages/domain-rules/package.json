@@ -112,6 +112,7 @@
     },
     "./door-lock-rules": {
       "types": "./src/door-lock-rules.ts",
+      "require": "./dist/door-lock-rules.js",
       "default": "./src/door-lock-rules.ts"
     }
   },
