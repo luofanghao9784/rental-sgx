@@ -23,3 +23,16 @@ export const meterTariffUpdateSchema = z
   .strict();
 
 export type MeterTariffUpdateInput = z.infer<typeof meterTariffUpdateSchema>;
+/**
+ * POST /api/v1/smart-meters/:meterId/recharges 请求体（Spec §6.2）。
+ * amount 为正的十进制金额字符串，>0 由领域规则二次校验（INVALID_AMOUNT -> 400）。
+ */
+export const meterRechargeSchema = z
+  .object({
+    amount: decimalMoneySchema,
+    channel: z.string().trim().min(1, 'channel 不能为空').max(32, 'channel 最长 32 字符'),
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数'),
+  })
+  .strict();
+
+export type MeterRechargeInput = z.infer<typeof meterRechargeSchema>;

@@ -6,6 +6,10 @@ import { ProjectScopeGuard, RbacPermissionGuard } from '../auth/rbac.guards';
 import { InMemoryIdempotencyStore, type IdempotencyStorePort } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
+import { SMART_METER_GATEWAY_PORT, type SmartMeterGatewayPort } from '../notification/notification.rules';
+import { METER_WRITE_IDEMPOTENCY_STORE } from './meter-write-support';
+import { MeterRechargeService } from './meter-recharge.service';
+import { SimulatedSmartMeterGatewayAdapter } from './simulated-smart-meter.gateway';
 import { METER_TARIFF_IDEMPOTENCY_STORE, MeterTariffService } from './meter-tariff.service';
 import { SmartMeterController } from './smart-meter.controller';
 import { SmartMeterReadService } from './smart-meter-read.service';
@@ -15,6 +19,7 @@ export interface SmartMeterModuleOptions {
   clock?: ClockPort;
   tenantRoomAccessPort?: MeterTenantRoomAccessPort;
   tariffIdempotencyStore?: IdempotencyStorePort;
+  gateway?: SmartMeterGatewayPort;
 }
 
 @Module({})
@@ -30,10 +35,16 @@ export class SmartMeterModule {
         ProjectScopeGuard,
         SharedPropertyReadAuthGuard,
         AuditLogWriter,
+        SimulatedSmartMeterGatewayAdapter,
         SmartMeterReadService,
+        MeterRechargeService,
         MeterTariffService,
         { provide: SMART_METER_TENANT_ROOM_ACCESS_PORT, useValue: options.tenantRoomAccessPort ?? DENY_ALL_TENANT_ROOM_ACCESS },
+        options.gateway === undefined
+          ? { provide: SMART_METER_GATEWAY_PORT, useExisting: SimulatedSmartMeterGatewayAdapter }
+          : { provide: SMART_METER_GATEWAY_PORT, useValue: options.gateway },
         { provide: METER_TARIFF_IDEMPOTENCY_STORE, useValue: options.tariffIdempotencyStore ?? new InMemoryIdempotencyStore() },
+        { provide: METER_WRITE_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
       ],
     };
