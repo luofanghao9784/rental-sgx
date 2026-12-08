@@ -14,6 +14,7 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm --filter @sgx/domain-rules test && pnpm --filter @sgx/web test && pnpm --filter @sgx/api test && node --test scripts/deploy/__tests__/*.test.mjs",
+    "test:e2e": "pnpm --filter @sgx/web test:e2e",
     "test:guards": "node --test scripts/ci/__tests__ && node --test scripts/test-integrity/__tests__",
     "guards": "node scripts/ci/run-guards.mjs",
     "smoke:staging": "node scripts/deploy/smoke-staging.mjs",
