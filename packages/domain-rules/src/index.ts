@@ -6,3 +6,4 @@ export * from './masked-placeholder';
 export * from './masking';
 export * from './clock';
 export * from './money-guard';
+export * from './masking-guard';
