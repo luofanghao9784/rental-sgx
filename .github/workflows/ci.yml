@@ -13,18 +13,136 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: 守卫、Lint、类型、单测、构建
+  guards:
+    name: 守卫与变更分流
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      # prisma generate 会读这个变量，但不会连库。
-      DATABASE_URL: postgresql://sgx_app:sgx_app_dev@127.0.0.1:5432/rental_sgx
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
         with:
           # 守卫要取 merge-base，并读取 base 上的脚本和豁免名单。
           fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure git user
+        run: |
+          git config --global user.name "sgx-ci"
+          git config --global user.email "sgx-ci@example.com"
+
+      - name: 守卫脚本自测
+        run: node --test scripts/ci/__tests__ && node --test scripts/test-integrity/__tests__
+
+      - name: Guards
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: node scripts/ci/run-guards.mjs
+
+      - name: 检测是否纯文档变更
+        id: changes
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const { appendFileSync } = require("node:fs");
+            const eventName = process.env.GITHUB_EVENT_NAME || "";
+            const isSha = (v) => /^[0-9a-f]{7,40}$/i.test(v || "") && !/^0+$/.test(v || "");
+            let from = "";
+            let to = "";
+            if (eventName === "pull_request" && isSha(process.env.BASE_SHA) && isSha(process.env.HEAD_SHA)) {
+              from = execFileSync("git", ["merge-base", process.env.BASE_SHA, process.env.HEAD_SHA], { encoding: "utf8" }).trim();
+              to = process.env.HEAD_SHA;
+            } else if (eventName === "push" && isSha(process.env.BEFORE_SHA) && isSha(process.env.AFTER_SHA)) {
+              from = process.env.BEFORE_SHA;
+              to = process.env.AFTER_SHA;
+            }
+            let docsOnly = false;
+            let files = [];
+            if (isSha(from) && isSha(to)) {
+              const out = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", from, to], { encoding: "utf8" });
+              files = out.split("\0").filter(Boolean);
+              const isDocFile = (p) => /^docs\/.+\.md$/i.test(p) || /^[^/]+\.md$/i.test(p);
+              docsOnly = files.length > 0 && files.every(isDocFile);
+            }
+            console.log("Changed files (" + files.length + "):", files);
+            console.log("docs_only=" + docsOnly);
+            appendFileSync(process.env.GITHUB_OUTPUT, "docs_only=" + docsOnly + "\n");
+          '
+
+  verify:
+    name: Lint、类型、单测、构建
+    needs: guards
+    if: ${{ needs.guards.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sgx_migrator
+          POSTGRES_PASSWORD: sgx_migrator_dev
+          POSTGRES_DB: rental_sgx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sgx_migrator -d rental_sgx"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://sgx_app:sgx_app_dev@127.0.0.1:5432/rental_sgx
+      MIGRATOR_DATABASE_URL: postgresql://sgx_migrator:sgx_migrator_dev@127.0.0.1:5432/rental_sgx
+      TEST_DATABASE_URL: postgresql://sgx_app:sgx_app_dev@127.0.0.1:5432/rental_sgx_test
+      TEST_MIGRATOR_DATABASE_URL: postgresql://sgx_migrator:sgx_migrator_dev@127.0.0.1:5432/rental_sgx_test
+      REDIS_URL: redis://127.0.0.1:6379/0
+      TEST_REDIS_URL: redis://127.0.0.1:6379/1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 初始化测试库与非超管应用角色
+        env:
+          PGPASSWORD: sgx_migrator_dev
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+          fi
+          psql -h 127.0.0.1 -p 5432 -U sgx_migrator -d rental_sgx -v ON_ERROR_STOP=1 \
+            -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sgx_app') THEN CREATE ROLE sgx_app LOGIN PASSWORD 'sgx_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS; END IF; END \$\$;"
+          if ! psql -h 127.0.0.1 -p 5432 -U sgx_migrator -d rental_sgx -tAc "SELECT 1 FROM pg_database WHERE datname = 'rental_sgx_test'" | grep -q 1; then
+            psql -h 127.0.0.1 -p 5432 -U sgx_migrator -d rental_sgx -v ON_ERROR_STOP=1 \
+              -c "CREATE DATABASE rental_sgx_test OWNER sgx_migrator;"
+          fi
+          psql -h 127.0.0.1 -p 5432 -U sgx_migrator -d rental_sgx -v ON_ERROR_STOP=1 \
+            -c "GRANT CONNECT ON DATABASE rental_sgx TO sgx_app; GRANT CONNECT ON DATABASE rental_sgx_test TO sgx_app;"
+          for db in rental_sgx rental_sgx_test; do
+            psql -h 127.0.0.1 -p 5432 -U sgx_migrator -d "$db" -v ON_ERROR_STOP=1 \
+              -c "GRANT USAGE ON SCHEMA public TO sgx_app; ALTER DEFAULT PRIVILEGES FOR ROLE sgx_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sgx_app; ALTER DEFAULT PRIVILEGES FOR ROLE sgx_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO sgx_app;"
+          done
 
       - uses: pnpm/action-setup@v4
         with:
@@ -53,34 +171,41 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Configure git user
-        run: |
-          git config --global user.name "sgx-ci"
-          git config --global user.email "sgx-ci@example.com"
-
-      - name: 守卫脚本自测
-        run: pnpm test:guards
-
-      - name: Guards
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE_SHA: ${{ github.event.before }}
-          AFTER_SHA: ${{ github.event.after }}
-        run: node scripts/ci/run-guards.mjs
-
       - name: Lint
         run: pnpm lint
 
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: 单元测试
+      - name: 单元测试与集成测试
         run: pnpm test
 
       - name: Build
         run: pnpm build
+
+  check:
+    name: 守卫、Lint、类型、单测、构建
+    needs: [guards, verify]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 汇总门禁结果
+        env:
+          GUARDS_RESULT: ${{ needs.guards.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          DOCS_ONLY: ${{ needs.guards.outputs.docs_only }}
+        run: |
+          echo "guards=${GUARDS_RESULT}, verify=${VERIFY_RESULT}, docs_only=${DOCS_ONLY}"
+          if [ "${GUARDS_RESULT}" != "success" ]; then
+            echo "::error::守卫或守卫自测未通过（guards=${GUARDS_RESULT}）"
+            exit 1
+          fi
+          if [ "${DOCS_ONLY}" = "true" ]; then
+            echo "纯文档变更（docs/**/*.md 或根目录 *.md）：守卫通过，已跳过 Lint/Typecheck/单测/构建。"
+            exit 0
+          fi
+          if [ "${VERIFY_RESULT}" != "success" ]; then
+            echo "::error::代码校验未通过（verify=${VERIFY_RESULT}）"
+            exit 1
+          fi
