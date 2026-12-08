@@ -7,7 +7,7 @@ import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, 
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { PropertyReadService } from './property-read.service';
-import type { BuildingCreateInput, ProjectCreateInput, RoomCreateCommand } from './property-write.schemas';
+import type { BuildingCreateInput, ProjectCreateInput, RoomCreateCommand, RoomUpdateInput } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -222,6 +222,32 @@ export class PropertyWriteService {
       },
     });
     return assertIdempotentResult(result, expectedFingerprint);
+  }
+
+  async updateRoom(roomId: string, input: RoomUpdateInput, idempotencyKey: string | undefined) {
+    const expectedFingerprint = fingerprint({ kind: 'room:update', roomId, ...input });
+    const data: Prisma.RoomUpdateManyMutationInput = { version: { increment: 1 } };
+    if (input.areaSqm !== undefined) data.areaSqm = toMoneyStr(toDecimal(input.areaSqm));
+    if (input.areaPending !== undefined) data.areaPending = input.areaPending;
+    if (input.isFurnishedDecoration !== undefined) data.isFurnishedDecoration = input.isFurnishedDecoration;
+    const result = await executeGuardedWrite<IdempotentResult<string>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'room', resourceId: roomId },
+      idempotencyScope: 'property:room:update',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const updated = await tx.client.room.updateMany({ where: { id: roomId, version: input.expectedVersion }, data });
+        if (updated.count === 0) {
+          const exists = await tx.client.room.findUnique({ where: { id: roomId }, select: { id: true } });
+          if (!exists) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+          // 版本号由客户端显式携带，不匹配即 409 VERSION_CONFLICT（RQ-002 §6.4）。
+          throw new DomainHttpException(409, 'VERSION_CONFLICT', '房间版本已变更，请刷新后重试');
+        }
+        return { fingerprint: expectedFingerprint, value: roomId };
+      },
+    });
+    return this.readService.getRoomDetail(assertIdempotentResult(result, expectedFingerprint));
   }
 
   private generateRoomNumber(buildingCode: string, floor: number, unitNo: number): string {

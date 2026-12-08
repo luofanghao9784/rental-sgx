@@ -88,3 +88,35 @@ export function toRoomCreateCommand(input: RoomCreateInput): RoomCreateCommand {
   const { buildingId, ...attributes } = input;
   return { buildingId, rooms: [attributes] };
 }
+
+const ROOM_NUMBER_KEYS = new Set(['roomnumber', 'room_number']);
+function containsRoomNumber(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsRoomNumber);
+  if (value !== null && typeof value === 'object') {
+    for (const [key, nested] of Object.entries(value)) {
+      if (ROOM_NUMBER_KEYS.has(key.toLowerCase()) || containsRoomNumber(nested)) return true;
+    }
+  }
+  return false;
+}
+
+/** 房间编号落库后不可修改（RQ-002 §4.2），PATCH 载荷出现 roomNumber 即 409 ROOM_NUMBER_IMMUTABLE。 */
+export function assertNoRoomNumber(payload: unknown): void {
+  if (containsRoomNumber(payload)) throw new DomainHttpException(409, 'ROOM_NUMBER_IMMUTABLE', '房间编号落库后不可修改');
+}
+
+/** PATCH /rooms/:roomId：仅基础档案字段可改，必传 expectedVersion 做 version CAS（RQ-002 §6.2）。 */
+export const roomUpdateSchema = z
+  .object({
+    expectedVersion: z.number().int().min(0),
+    areaSqm: decimalMoneySchema.optional(),
+    areaPending: z.boolean().optional(),
+    isFurnishedDecoration: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.areaSqm !== undefined || value.areaPending !== undefined || value.isFurnishedDecoration !== undefined,
+    '至少提供一个可更新字段（areaSqm/areaPending/isFurnishedDecoration）',
+  );
+
+export type RoomUpdateInput = z.infer<typeof roomUpdateSchema>;

@@ -49,7 +49,7 @@ let migratorPrisma: PrismaService;
 let projectAId: string;
 let buildingAId: string;
 
-async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown; idempotencyKey?: string }) {
+async function req(method: 'GET' | 'POST' | 'PATCH', url: string, opts?: { token?: string; body?: unknown; idempotencyKey?: string }) {
   const headers: Record<string, string> = {};
   if (opts?.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts?.body !== undefined) headers['content-type'] = 'application/json';
@@ -343,5 +343,150 @@ describe('RQ-002 房间创建：POST /projects/:projectId/rooms（room:write + �
     expect(res.status).toBe(403);
     expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
     expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(0);
+  });
+});
+
+describe('RQ-002 房间更新：PATCH /rooms/:roomId（room:write + 项目范围 + 幂等 + version CAS）', () => {
+  let seedUnitNo = 0;
+  const seedRoom = async () => {
+    seedUnitNo = (seedUnitNo % 99) + 1;
+    return prisma.room.create({
+      data: {
+        projectId: projectAId,
+        buildingId: buildingAId,
+        roomNumber: `测试-勿用-PATCH-${randomUUID().slice(0, 8)}`,
+        floor: 1,
+        unitNo: seedUnitNo,
+        layoutType: 'TWO_BEDROOM',
+        areaSqm: '25.00',
+      },
+    });
+  };
+
+  it('200 更新面积/在采/装修字段：version 0→1，房号与楼层序号保持不可变，只读 vacantDays 仍返回', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const room = await seedRoom();
+    const res = await req('PATCH', `/api/v1/rooms/${room.id}`, {
+      token,
+      body: { expectedVersion: 0, areaSqm: '30.50', areaPending: false, isFurnishedDecoration: false },
+      idempotencyKey: randomUUID(),
+    });
+    expect(res.status).toBe(200);
+    const data = res.body.data as {
+      id: string; roomNumber: string; floor: number; unitNo: number; areaSqm: string;
+      areaPending: boolean; isFurnishedDecoration: boolean; version: number; vacantDays: number; today: string;
+    };
+    expect(data).toMatchObject({
+      id: room.id,
+      roomNumber: room.roomNumber,
+      floor: 1,
+      unitNo: room.unitNo,
+      areaSqm: '30.50',
+      areaPending: false,
+      isFurnishedDecoration: false,
+      version: 1,
+      vacantDays: 0,
+      today: '2026-12-08',
+    });
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: room.id } });
+    expect(stored.version).toBe(1);
+    expect(stored.areaSqm.toString()).toBe('30.5');
+    expect(stored.roomNumber).toBe(room.roomNumber);
+  });
+
+  it('幂等键缺失/过短 400 且零写入；同键重放返回同一房间且版本不重复自增；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const room = await seedRoom();
+    const missing = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '26.00' } });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const tooShort = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '26.00' }, idempotencyKey: 'short-key' });
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: room.id } })).version).toBe(0);
+    const key = randomUUID();
+    const first = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '26.00' }, idempotencyKey: key });
+    expect(first.status).toBe(200);
+    const replay = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '26.00' }, idempotencyKey: key });
+    expect(replay.status).toBe(200);
+    expect((replay.body.data as { id: string }).id).toBe(room.id);
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: room.id } })).version).toBe(1);
+    const conflict = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '27.00' }, idempotencyKey: key });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('expectedVersion 陈旧 409 VERSION_CONFLICT 且零变更', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const room = await seedRoom();
+    const first = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '31.00' }, idempotencyKey: randomUUID() });
+    expect(first.status).toBe(200);
+    const stale = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, areaSqm: '32.00' }, idempotencyKey: randomUUID() });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error?.code).toBe('VERSION_CONFLICT');
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: room.id } });
+    expect(stored.version).toBe(1);
+    expect(stored.areaSqm.toString()).toBe('31');
+  });
+
+  it('roomNumber 409 ROOM_NUMBER_IMMUTABLE；vacantDays 400 VACANT_DAYS_READONLY；缺 expectedVersion/空更新/非法面积 400 VALIDATION_ERROR', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const room = await seedRoom();
+    const immutable = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: { expectedVersion: 0, roomNumber: '测试-勿用-改号' }, idempotencyKey: randomUUID() });
+    expect(immutable.status).toBe(409);
+    expect(immutable.body.error?.code).toBe('ROOM_NUMBER_IMMUTABLE');
+    for (const payload of [{ expectedVersion: 0, vacantDays: 3 }, { expectedVersion: 0, meta: { vacant_days: 3 } }]) {
+      const res = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VACANT_DAYS_READONLY');
+    }
+    for (const payload of [
+      { areaSqm: '26.00' },
+      { expectedVersion: 0 },
+      { expectedVersion: 0, areaSqm: 26 },
+      { expectedVersion: -1, areaSqm: '26.00' },
+      { expectedVersion: 0, areaSqm: '26.00', unknownField: true },
+    ]) {
+      const res = await req('PATCH', `/api/v1/rooms/${room.id}`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VALIDATION_ERROR');
+    }
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: room.id } });
+    expect(stored.version).toBe(0);
+    expect(stored.roomNumber).toBe(room.roomNumber);
+  });
+
+  it('并发同 expectedVersion：advisory lock + CAS 串行化，一成一败（409 VERSION_CONFLICT）且版本只加一次', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const room = await seedRoom();
+    const body = { expectedVersion: 0, areaSqm: '28.00' };
+    const [first, second] = await Promise.all([
+      req('PATCH', `/api/v1/rooms/${room.id}`, { token, body, idempotencyKey: randomUUID() }),
+      req('PATCH', `/api/v1/rooms/${room.id}`, { token, body, idempotencyKey: randomUUID() }),
+    ]);
+    expect([first.status, second.status].sort((left, right) => left - right)).toEqual([200, 409]);
+    const failed = first.status === 409 ? first : second;
+    expect(failed.body.error?.code).toBe('VERSION_CONFLICT');
+    expect((await prisma.room.findUniqueOrThrow({ where: { id: room.id } })).version).toBe(1);
+  });
+
+  it('跨项目房间与不存在房间统一 403 AUTH_FORBIDDEN；FINANCE（room:write=DENY）403 且零写入', async () => {
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PB-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const buildingB = await prisma.building.create({ data: { projectId: projectB.id, code: '16栋', name: '测试-勿用-16栋', floorCount: 28, roomsPerFloor: 8 } });
+    const roomB = await prisma.room.create({ data: { projectId: projectB.id, buildingId: buildingB.id, roomNumber: '测试-勿用-B-01', floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' } });
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    for (const roomId of [roomB.id, randomUUID()]) {
+      const res = await req('PATCH', `/api/v1/rooms/${roomId}`, { token: assignedToken, body: { expectedVersion: 0, areaSqm: '26.00' }, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(403);
+      expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+      expect(res.body.data).toBeUndefined();
+    }
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const finance = await req('PATCH', `/api/v1/rooms/${roomB.id}`, { token: financeToken, body: { expectedVersion: 0, areaSqm: '26.00' }, idempotencyKey: randomUUID() });
+    expect(finance.status).toBe(403);
+    expect(finance.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const storedB = await prisma.room.findUniqueOrThrow({ where: { id: roomB.id } });
+    expect(storedB.version).toBe(0);
+    expect(storedB.areaSqm.toString()).toBe('25');
   });
 });
