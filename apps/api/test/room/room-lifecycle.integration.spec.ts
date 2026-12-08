@@ -289,7 +289,7 @@ describe('RQ-004 房态全流程增量迁移真 PG 约束（§5.1 / §9.1 PR-3�
     );
     expect(fileForeignKeys[0]?.count).toBe(0);
     const checks = await client.$queryRawUnsafe<ConstraintRow[]>(
-      "SELECT constraintname, pg_get_constraintdef(c.oid) AS constraintdef FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE c.contype = 'c' AND t.relnamespace = current_schema()::regnamespace AND t.relname = 'room_exchange_chains'",
+      "SELECT c.conname AS constraintname, pg_get_constraintdef(c.oid) AS constraintdef FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid WHERE c.contype = 'c' AND t.relnamespace = current_schema()::regnamespace AND t.relname = 'room_exchange_chains'",
     );
     expect(checks).toHaveLength(1);
     expect(checks[0]?.constraintname).toBe('room_exchange_chains_service_fee_non_negative_check');
