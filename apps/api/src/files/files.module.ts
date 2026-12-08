@@ -16,6 +16,7 @@ import {
   FILES_STREAM_TOKEN_SECRET,
   type FileCapabilitySwitches,
 } from './files.constants';
+import { FileAssetBindingService } from './file-asset-binding.service';
 import { FilesDownloadService } from './files.download.service';
 import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
@@ -48,12 +49,13 @@ export class FilesModule {
         { provide: FILES_STREAM_TOKEN_SECRET, useValue: options.streamTokenSecret ?? process.env.FILES_STREAM_TOKEN_SECRET ?? FILES_DEV_STREAM_TOKEN_SECRET },
         FilesService,
         FilesDownloadService,
+        FileAssetBindingService,
         SharedStaffAndEntrustAuthGuard,
         RbacPermissionGuard,
         ProjectScopeGuard,
         ...(options.auditWriter ? [{ provide: AuditLogWriter, useValue: options.auditWriter }] : []),
       ],
-      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService],
+      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService, FileAssetBindingService],
     };
   }
 }
