@@ -379,8 +379,11 @@ model Project {
   buildings       Building[]
   rooms           Room[]
   handoverBatches ProjectHandoverBatch[]
-  pricingRules    PricingRule[]
-  roomPricings    RoomPricing[]
+  pricingRules     PricingRule[]
+  roomPricings     RoomPricing[]
+  tenantHouseholds TenantHousehold[]
+  tenants          Tenant[]
+  cohabitants      Cohabitant[]
 
   @@map("projects")
 }
@@ -772,3 +775,95 @@ model MeterAlertEpisode {
   @@index([meterId, status])
   @@map("meter_alert_episodes")
 }
+
+enum TenantQualificationStage {
+  PENDING_INITIAL
+  PENDING_FINAL
+  APPROVED
+  REJECTED
+}
+
+enum MaritalStatus {
+  MARRIED
+  DIVORCED
+  UNMARRIED
+}
+
+model TenantHousehold {
+  id                  String   @id @default(uuid()) @db.Uuid
+  projectId           String   @map("project_id") @db.Uuid
+  householdKeyCipher  String   @map("household_key_cipher")
+  householdBlindIndex String   @map("household_blind_index")
+  version             Int      @default(0)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenants Tenant[]
+
+  @@unique([projectId, householdBlindIndex])
+  @@index([householdBlindIndex])
+  @@map("tenant_households")
+}
+
+model Tenant {
+  id                       String                    @id @default(uuid()) @db.Uuid
+  projectId                String                    @map("project_id") @db.Uuid
+  householdId              String                    @map("household_id") @db.Uuid
+  archiveLabel             String                    @map("archive_label")
+  nameCipher               String                    @map("name_cipher")
+  nameBlindIndex           String                    @map("name_blind_index")
+  idCardCipher             String                    @map("id_card_cipher")
+  idCardBlindIndex         String                    @map("id_card_blind_index")
+  phoneCipher              String                    @map("phone_cipher")
+  phoneBlindIndex          String                    @map("phone_blind_index")
+  gender                   String
+  birthDate                DateTime                  @map("birth_date") @db.Date
+  maritalStatus            MaritalStatus             @map("marital_status")
+  education                String?
+  householdAddressCipher   String?                   @map("household_address_cipher")
+  employerCipher           String?                   @map("employer_cipher")
+  workCity                 String                    @map("work_city")
+  ownsHighTechZoneProperty Boolean                   @map("owns_high_tech_zone_property")
+  contactAddressCipher     String?                   @map("contact_address_cipher")
+  emergencyNameCipher      String                    @map("emergency_name_cipher")
+  emergencyPhoneCipher     String                    @map("emergency_phone_cipher")
+  emergencyRelation        String                    @map("emergency_relation")
+  expectedMoveInDate       DateTime?                 @map("expected_move_in_date") @db.Date
+  stage                    TenantQualificationStage
+  version                  Int                       @default(0)
+  createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
+
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  household   TenantHousehold @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  cohabitants Cohabitant[]
+
+  @@index([projectId, stage])
+  @@index([householdId])
+  @@map("tenants")
+}
+
+model Cohabitant {
+  id               String   @id @default(uuid()) @db.Uuid
+  projectId        String   @map("project_id") @db.Uuid
+  tenantRefId      String   @map("tenant_ref_id") @db.Uuid
+  nameCipher       String   @map("name_cipher")
+  nameBlindIndex   String   @map("name_blind_index")
+  idCardCipher     String   @map("id_card_cipher")
+  idCardBlindIndex String   @map("id_card_blind_index")
+  phoneCipher      String   @map("phone_cipher")
+  phoneBlindIndex  String   @map("phone_blind_index")
+  relation         String
+  version          Int      @default(0)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, idCardBlindIndex])
+  @@index([tenantRefId])
+  @@map("tenant_cohabitants")
+}
+
