@@ -56,5 +56,35 @@ export const buildingCreateSchema = z
   })
   .strict();
 
+export const roomLayoutTypeSchema = z.enum(['TWO_BEDROOM', 'THREE_BEDROOM']);
+
+const roomAttributesSchema = z
+  .object({
+    floor: z.number().int().min(1).max(99),
+    unitNo: z.number().int().min(1).max(99),
+    layoutType: roomLayoutTypeSchema,
+    areaSqm: decimalMoneySchema,
+    areaPending: z.boolean().optional(),
+    isFurnishedDecoration: z.boolean().optional(),
+    roomNumber: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+
+export const roomCreateItemSchema = roomAttributesSchema.extend({ buildingId: z.string().uuid() }).strict();
+export const roomCreateBatchSchema = z
+  .object({ buildingId: z.string().uuid(), rooms: z.array(roomAttributesSchema).min(1).max(64) })
+  .strict();
+export const roomCreateSchema = z.union([roomCreateBatchSchema, roomCreateItemSchema]);
+
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type BuildingCreateInput = z.infer<typeof buildingCreateSchema>;
+export type RoomCreateInput = z.infer<typeof roomCreateSchema>;
+export type RoomCreateAttributes = z.infer<typeof roomAttributesSchema>;
+export interface RoomCreateCommand { buildingId: string; rooms: RoomCreateAttributes[]; }
+
+/** 单房间与批量信封两种载荷归一化为同一命令；批量信封的 buildingId 作用于全部房间。 */
+export function toRoomCreateCommand(input: RoomCreateInput): RoomCreateCommand {
+  if ('rooms' in input) return { buildingId: input.buildingId, rooms: input.rooms };
+  const { buildingId, ...attributes } = input;
+  return { buildingId, rooms: [attributes] };
+}

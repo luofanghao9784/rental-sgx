@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { assertNoVacantDays, buildingCreateSchema, projectCreateSchema } from './property-write.schemas';
+import { assertNoVacantDays, buildingCreateSchema, projectCreateSchema, roomCreateSchema, toRoomCreateCommand } from './property-write.schemas';
 import { PropertyWriteService } from './property-write.service';
 
 @Controller('api/v1')
@@ -27,5 +27,15 @@ export class PropertyWriteController {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     assertNoVacantDays(body);
     return this.service.createBuilding(projectId, buildingCreateSchema.parse(body), idempotencyKey);
+  }
+
+  @Post('projects/:projectId/rooms')
+  @HttpCode(201)
+  @RequirePermission('room:write')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async createRooms(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    assertNoVacantDays(body);
+    return this.service.createRooms(projectId, toRoomCreateCommand(roomCreateSchema.parse(body)), idempotencyKey);
   }
 }

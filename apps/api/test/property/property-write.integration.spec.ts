@@ -28,6 +28,7 @@ const withSchema = (rawUrl: string, schema: string) => {
 };
 const clock = createFixedClock('2026-12-08');
 const buildingBody = (overrides: Record<string, unknown> = {}) => ({ code: '测试-勿用-新楼', name: '测试-勿用-新楼', floorCount: 28, roomsPerFloor: 8, ...overrides });
+const roomBody = (overrides: Record<string, unknown> = {}) => ({ buildingId: buildingAId, floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00', ...overrides });
 const VALID_PROJECT_BODY = {
   code: '测试-勿用-NEW-PROJECT',
   name: '测试-勿用-新建项目',
@@ -46,6 +47,7 @@ let app: NestFastifyApplication;
 let prisma: PrismaService;
 let migratorPrisma: PrismaService;
 let projectAId: string;
+let buildingAId: string;
 
 async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown; idempotencyKey?: string }) {
   const headers: Record<string, string> = {};
@@ -105,7 +107,8 @@ beforeEach(async () => {
   const suffix = randomUUID().slice(0, 8);
   const projectA = await prisma.project.create({ data: { code: `测试-勿用-PA-${suffix}`, name: '测试-勿用-项目A', contractedAreaSqm: '32015.20', handoverDate: new Date('2026-12-31') } });
   projectAId = projectA.id;
-  await prisma.building.create({ data: { projectId: projectA.id, code: '15栋', name: '测试-勿用-15栋', floorCount: 28, roomsPerFloor: 8 } });
+  const buildingA = await prisma.building.create({ data: { projectId: projectA.id, code: '15栋', name: '测试-勿用-15栋', floorCount: 28, roomsPerFloor: 8 } });
+  buildingAId = buildingA.id;
 });
 
 describe('RQ-002 建项目：project:create 为待确认单元格（PENDING fail-closed），强制 ALL_PROJECTS', () => {
@@ -232,5 +235,113 @@ describe('RQ-002 建楼栋：POST /projects/:projectId/buildings（room:write + 
     expect(res.status).toBe(403);
     expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
     expect(await prisma.building.count({ where: { projectId: projectAId, code: '测试-勿用-财务楼' } })).toBe(0);
+  });
+});
+
+describe('RQ-002 房间创建：POST /projects/:projectId/rooms（room:write + 项目范围 + 幂等）', () => {
+  it('单房间 201：缺省房号按 楼栋-两位楼层-两位序号 生成，面积/在采/在租状态默认值正确', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const createdBuilding = await req('POST', `/api/v1/projects/${projectAId}/buildings`, { token, body: buildingBody({ code: '15', name: '测试-勿用-15栋' }), idempotencyKey: randomUUID() });
+    expect(createdBuilding.status).toBe(201);
+    const building15 = createdBuilding.body.data as { id: string };
+    const res = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ buildingId: building15.id, floor: 1, unitNo: 4, areaSqm: '30.00' }), idempotencyKey: randomUUID() });
+    expect(res.status).toBe(201);
+    const items = res.body.data as Array<{ roomNumber: string; projectId: string; buildingId: string; areaSqm: string; areaPending: boolean; isFurnishedDecoration: boolean; status: string; readiness: boolean; version: number; layoutType: string }>;
+    expect(items).toHaveLength(1);
+    const data = items[0];
+    expect(data.roomNumber).toBe('15-01-04');
+    expect(data).toMatchObject({
+      projectId: projectAId, buildingId: building15.id, layoutType: 'TWO_BEDROOM', areaSqm: '30.00',
+      areaPending: true, isFurnishedDecoration: true, status: 'UNCLEARED', readiness: false, version: 0,
+    });
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(1);
+  });
+
+  it('批量信封 201：一次创建多间，显式 roomNumber 保留、其余按默认规则补零', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const body = {
+      buildingId: buildingAId,
+      rooms: [
+        { floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' },
+        { floor: 8, unitNo: 10, layoutType: 'THREE_BEDROOM', areaSqm: '40.50', roomNumber: '测试-勿用-A-810', areaPending: false, isFurnishedDecoration: false },
+      ],
+    };
+    const res = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body, idempotencyKey: randomUUID() });
+    expect(res.status).toBe(201);
+    const items = res.body.data as Array<{ roomNumber: string; areaSqm: string; areaPending: boolean; isFurnishedDecoration: boolean }>;
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.roomNumber)).toEqual(['15栋-01-01', '测试-勿用-A-810']);
+    expect(items[1]).toMatchObject({ areaSqm: '40.50', areaPending: false, isFurnishedDecoration: false });
+    expect(await prisma.room.count({ where: { buildingId: buildingAId } })).toBe(2);
+  });
+
+  it('幂等键缺失/过短 400 且零写入；同键重放返回同一批房间；同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const missing = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody() });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const tooShort = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody(), idempotencyKey: 'short-key' });
+    expect(tooShort.status).toBe(400);
+    expect(tooShort.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(0);
+    const key = randomUUID();
+    const first = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody(), idempotencyKey: key });
+    expect(first.status).toBe(201);
+    const firstId = (first.body.data as Array<{ id: string }>)[0].id;
+    const replay = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody(), idempotencyKey: key });
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as Array<{ id: string }>)[0].id).toBe(firstId);
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(1);
+    const conflict = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ areaSqm: '26.00' }), idempotencyKey: key });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+  });
+
+  it('重复房号与重复楼层/序号 409 ROOM_NUMBER_DUPLICATED 且零新增；跨项目楼栋 403；不存在楼栋 404', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const first = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ roomNumber: '测试-勿用-DUP-01' }), idempotencyKey: randomUUID() });
+    expect(first.status).toBe(201);
+    const duplicateNumber = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ floor: 2, unitNo: 2, roomNumber: '测试-勿用-DUP-01' }), idempotencyKey: randomUUID() });
+    expect(duplicateNumber.status).toBe(409);
+    expect(duplicateNumber.body.error?.code).toBe('ROOM_NUMBER_DUPLICATED');
+    const second = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ floor: 3, unitNo: 3 }), idempotencyKey: randomUUID() });
+    expect(second.status).toBe(201);
+    const duplicateSlot = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ floor: 3, unitNo: 3, roomNumber: '测试-勿用-OTHER' }), idempotencyKey: randomUUID() });
+    expect(duplicateSlot.status).toBe(409);
+    expect(duplicateSlot.body.error?.code).toBe('ROOM_NUMBER_DUPLICATED');
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(2);
+    const projectB = await prisma.project.create({ data: { code: `测试-勿用-PB-${randomUUID().slice(0, 8)}`, name: '测试-勿用-项目B', contractedAreaSqm: '1000.00', handoverDate: new Date('2026-12-01') } });
+    const buildingB = await prisma.building.create({ data: { projectId: projectB.id, code: '16栋', name: '测试-勿用-16栋', floorCount: 28, roomsPerFloor: 8 } });
+    const crossProject = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ buildingId: buildingB.id }), idempotencyKey: randomUUID() });
+    expect(crossProject.status).toBe(403);
+    expect(crossProject.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(crossProject.body.data).toBeUndefined();
+    const missingBuilding = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: roomBody({ buildingId: randomUUID() }), idempotencyKey: randomUUID() });
+    expect(missingBuilding.status).toBe(404);
+    expect(missingBuilding.body.error?.code).toBe('BUILDING_NOT_FOUND');
+    expect(await prisma.room.count({ where: { projectId: projectB.id } })).toBe(0);
+  });
+
+  it('vacantDays/vacant_days 载荷 400 VACANT_DAYS_READONLY；非法布局/楼层/面积数字 400 VALIDATION_ERROR', async () => {
+    const token = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    for (const payload of [roomBody({ vacantDays: 3 }), { buildingId: buildingAId, rooms: [{ floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00', vacant_days: 3 }] }]) {
+      const res = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VACANT_DAYS_READONLY');
+    }
+    for (const payload of [roomBody({ layoutType: 'STUDIO' }), roomBody({ floor: 0 }), roomBody({ areaSqm: 25 })]) {
+      const res = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token, body: payload, idempotencyKey: randomUUID() });
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe('VALIDATION_ERROR');
+    }
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(0);
+  });
+
+  it('FINANCE 角色（room:write=DENY）创建房间 403 AUTH_FORBIDDEN 且零写入', async () => {
+    const financeToken = await createAndLogin(['FINANCE'], [], 'ALL_PROJECTS');
+    const res = await req('POST', `/api/v1/projects/${projectAId}/rooms`, { token: financeToken, body: roomBody(), idempotencyKey: randomUUID() });
+    expect(res.status).toBe(403);
+    expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+    expect(await prisma.room.count({ where: { projectId: projectAId } })).toBe(0);
   });
 });

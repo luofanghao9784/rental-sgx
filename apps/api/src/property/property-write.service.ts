@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { compareMoney, toDecimal, toMoneyStr, toRateStr } from '@sgx/domain-rules/money';
+import { DEFAULT_ROOM_NUMBER_GENERATOR, RoomNumberError } from '@sgx/domain-rules/room-numbering';
 import type { InternalActorContext } from '../auth/auth.constants';
 import { PgAdvisoryLockAdapter, executeGuardedWrite, type IdempotencyStorePort, type PrismaLikeClient } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { PropertyReadService } from './property-read.service';
-import type { BuildingCreateInput, ProjectCreateInput } from './property-write.schemas';
+import type { BuildingCreateInput, ProjectCreateInput, RoomCreateCommand } from './property-write.schemas';
 
 /** 幂等记录存储注入令牌：当前 main 无持久化幂等表，先用进程内存储（见 PR「风险与回滚」）。 */
 export const PROPERTY_IDEMPOTENCY_STORE = Symbol('sgx:property:idempotencyStore');
@@ -29,6 +30,22 @@ export interface BuildingPayload {
   updatedAt: string;
 }
 
+export interface RoomPayload {
+  id: string;
+  projectId: string;
+  buildingId: string;
+  roomNumber: string;
+  floor: number;
+  unitNo: number;
+  layoutType: 'TWO_BEDROOM' | 'THREE_BEDROOM';
+  areaSqm: string;
+  areaPending: boolean;
+  isFurnishedDecoration: boolean;
+  status: 'UNCLEARED' | 'AVAILABLE' | 'OCCUPIED' | 'CHECKING_OUT';
+  readiness: boolean;
+  version: number;
+}
+
 function mapUniqueViolation(error: unknown, errorCode: string, message: string): never {
   if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
     throw new DomainHttpException(409, errorCode, message);
@@ -46,6 +63,36 @@ const toBuildingPayload = (building: { id: string; projectId: string; code: stri
   version: building.version,
   createdAt: building.createdAt.toISOString(),
   updatedAt: building.updatedAt.toISOString(),
+});
+
+const toRoomPayload = (room: {
+  id: string;
+  projectId: string;
+  buildingId: string;
+  roomNumber: string;
+  floor: number;
+  unitNo: number;
+  layoutType: string;
+  areaSqm: Prisma.Decimal;
+  areaPending: boolean;
+  isFurnishedDecoration: boolean;
+  status: string;
+  readiness: boolean;
+  version: number;
+}): RoomPayload => ({
+  id: room.id,
+  projectId: room.projectId,
+  buildingId: room.buildingId,
+  roomNumber: room.roomNumber,
+  floor: room.floor,
+  unitNo: room.unitNo,
+  layoutType: room.layoutType as RoomPayload['layoutType'],
+  areaSqm: toMoneyStr(room.areaSqm),
+  areaPending: room.areaPending,
+  isFurnishedDecoration: room.isFurnishedDecoration,
+  status: room.status as RoomPayload['status'],
+  readiness: room.readiness,
+  version: room.version,
 });
 
 function assertIdempotentResult<T>(result: IdempotentResult<T>, expectedFingerprint: string): T {
@@ -129,5 +176,60 @@ export class PropertyWriteService {
       },
     });
     return assertIdempotentResult(result, expectedFingerprint);
+  }
+
+  async createRooms(projectId: string, command: RoomCreateCommand, idempotencyKey: string | undefined): Promise<RoomPayload[]> {
+    const expectedFingerprint = fingerprint({ kind: 'room:create', projectId, ...command });
+    const result = await executeGuardedWrite<IdempotentResult<RoomPayload[]>, Prisma.TransactionClient>({
+      lockPort: this.lockPort,
+      idempotencyStore: this.idempotencyStore,
+      lockKeys: { namespace: 'room_batch', resourceId: `${projectId}:${command.buildingId}` },
+      idempotencyScope: 'property:room:create',
+      idempotencyHeader: idempotencyKey,
+      execute: async (tx) => {
+        const building = await tx.client.building.findUnique({ where: { id: command.buildingId }, select: { id: true, code: true, projectId: true } });
+        if (!building) throw new DomainHttpException(404, 'BUILDING_NOT_FOUND', '楼栋不存在');
+        // RQ-002 §3.1：沿 BUILDING→PROJECT 反查，与路径 projectId 不一致即 403，不泄露存在性。
+        if (building.projectId !== projectId) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权访问该项目资源');
+        const resolved = command.rooms.map((room) => ({ ...room, roomNumber: room.roomNumber ?? this.generateRoomNumber(building.code, room.floor, room.unitNo) }));
+        const seen = new Set<string>();
+        for (const room of resolved) {
+          if (seen.has(room.roomNumber)) throw new DomainHttpException(409, 'ROOM_NUMBER_DUPLICATED', '同一批次内房号重复');
+          seen.add(room.roomNumber);
+        }
+        try {
+          const created: RoomPayload[] = [];
+          for (const room of resolved) {
+            const entity = await tx.client.room.create({
+              data: {
+                projectId,
+                buildingId: command.buildingId,
+                roomNumber: room.roomNumber,
+                floor: room.floor,
+                unitNo: room.unitNo,
+                layoutType: room.layoutType,
+                areaSqm: toMoneyStr(toDecimal(room.areaSqm)),
+                areaPending: room.areaPending ?? true,
+                isFurnishedDecoration: room.isFurnishedDecoration ?? true,
+              },
+            });
+            created.push(toRoomPayload(entity));
+          }
+          return { fingerprint: expectedFingerprint, value: created };
+        } catch (error) {
+          return mapUniqueViolation(error, 'ROOM_NUMBER_DUPLICATED', '房号在项目内重复或楼层/序号重复');
+        }
+      },
+    });
+    return assertIdempotentResult(result, expectedFingerprint);
+  }
+
+  private generateRoomNumber(buildingCode: string, floor: number, unitNo: number): string {
+    try {
+      return DEFAULT_ROOM_NUMBER_GENERATOR.generate({ buildingCode, floor, unitNo });
+    } catch (error) {
+      if (error instanceof RoomNumberError) throw new DomainHttpException(400, 'VALIDATION_ERROR', error.message);
+      throw error;
+    }
   }
 }
