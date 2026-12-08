@@ -34,7 +34,7 @@ const mockChannel: NotificationChannelPort = {
   send: async (i) => { sentLog.push(`${i.templateKey}:${i.dispatchId}`); const r = channelBehavior(i.dispatchId); return r.accepted ? { accepted: true, providerMsgId: `msg-${i.dispatchId.slice(0, 8)}` } : { accepted: false, errorCode: r.errorCode ?? 'CHANNEL_ERR' }; },
 };
 const mockMeter: SmartMeterGatewayPort = {
-  readBalance: async (meterId) => ({ meterId, balanceYuan: '0.00', powerState: 'OFF', readAtUtc: clock.now().toISOString() }),
+  readMeter: async (meterId) => ({ meterId, readingKwh: '0.0000', balanceYuan: '0.00', powerState: 'OFF', readAtUtc: clock.now().toISOString(), source: 'SIMULATED_STUB' }),
   cutOffPower: async (i) => { meterActions.push({ op: 'CUT_OFF', meterId: i.meterId }); return { powerState: 'OFF' }; },
   restorePower: async (i) => { meterActions.push({ op: 'RESTORE', meterId: i.meterId }); return { powerState: 'ON' }; },
 };
