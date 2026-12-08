@@ -9,6 +9,7 @@ import { encryptPii, hashPassword } from '../../src/auth/auth-crypto';
 import { DomainHttpException } from '../../src/common/http-envelope';
 import { PrismaService } from '../../src/common/prisma.service';
 import { FilesLifecycleService, type SetLegalHoldInput } from '../../src/files/files.lifecycle.service';
+import { InMemoryObjectStorage } from '../../src/files/object-storage.memory';
 
 const BASE_DB_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || 'postgresql://sgx_app:sgx_app_dev@127.0.0.1:5432/rental_sgx_test';
 const MIGRATOR_BASE_URL = process.env.TEST_MIGRATOR_DATABASE_URL || BASE_DB_URL;
@@ -85,7 +86,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL = TEST_DB_URL;
   prisma = new PrismaService({ datasources: { db: { url: TEST_DB_URL } } });
   await prisma.$connect();
-  service = new FilesLifecycleService(prisma, clock, new AuditLogWriter(prisma, clock));
+  service = new FilesLifecycleService(prisma, clock, new InMemoryObjectStorage(), new AuditLogWriter(prisma, clock));
 });
 
 afterAll(async () => {

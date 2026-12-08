@@ -73,6 +73,22 @@ export const SetLegalHoldResponseSchema = z.object({
 });
 export type SetLegalHoldResponse = z.infer<typeof SetLegalHoldResponseSchema>;
 
+/** POST /api/v1/projects/:projectId/files/:fileId/original-grants 请求体（P-02 §6.2）。 */
+export const CreateOriginalGrantBodySchema = z.object({
+  granteeActorId: UuidSchema,
+  reason: z.string().trim().min(1).max(500),
+  ttlMinutes: z.number().int().min(1).max(1440).optional(),
+}).strict();
+export type CreateOriginalGrantBody = z.infer<typeof CreateOriginalGrantBodySchema>;
+
+export const OriginalGrantResponseSchema = z.object({
+  grantId: UuidSchema,
+  fileId: UuidSchema,
+  status: z.literal('ACTIVE'),
+  expiresAt: z.string().min(1),
+});
+export type OriginalGrantResponse = z.infer<typeof OriginalGrantResponseSchema>;
+
 /** GET /api/v1/projects/:projectId/files/:fileId/download-url 响应契约（P-02 §6.2）。 */
 export const DownloadUrlResponseSchema = z.object({
   fileId: UuidSchema,
