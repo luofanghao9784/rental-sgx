@@ -98,16 +98,20 @@ pnpm db:migrate   # prisma migrate dev
 pnpm db:down
 ```
 
-## Vercel 在线预览与测试部署
+## 腾讯云 CloudBase 在线预览与测试部署
 
-在 Vercel 导入仓库 `luofanghao9784/rental-sgx` 时，将 **Root Directory** 设为 `apps/web`：
+推荐使用 **腾讯云 CloudBase 云托管（CloudRun）** 部署在线预览与测试环境，根目录的 [Dockerfile](Dockerfile)、[.dockerignore](.dockerignore) 与 [cloudbaserc.json](cloudbaserc.json) 已按 Monorepo Next.js 15 `standalone` 模式配置就绪，完整支持动态路由、SSR 与 `/api/*` 服务端转发（`apps/web/vercel.json` 仅作备选配置保留）。
 
-- **构建与安装命令**：由 [apps/web/vercel.json](apps/web/vercel.json) 托管（`installCommand` 为 `pnpm install --frozen-lockfile`，`buildCommand` 先构建 `@sgx/domain-rules` 再构建 `@sgx/web`），Node 22 与 pnpm 9.15.0 由根 `package.json` 自动识别。
-- **实时预览**：绑定 GitHub 后，每个 PR 会自动生成独立 Preview URL，`main` 分支合入后自动更新线上测试域名。
+- **CLI 一键部署**：
+  ```bash
+  npx -y @cloudbase/cli login
+  npx -y @cloudbase/cli cloudrun deploy -e <TCB_ENV_ID> -s rental-sgx-web --port 3000 --open-access-types PUBLIC --force --yes --wait
+  ```
+- **控制台 Git 自动部署**：在 CloudBase 云托管选择「通过 Git 仓库部署」，绑定 `luofanghao9784/rental-sgx` 的 `main` 分支、端口填 `3000`，根目录 `Dockerfile` 会自动识别，每次合并 `main` 自动构建发布。
 - **环境变量**：
-  - **原型预览阶段**：无需配置任何环境变量即可直接部署（默认开启原型模式，全部使用带「测试-勿用」前缀的假数据）。
-  - **M1 接入真实后端后**：配置 `NEXT_PUBLIC_PROTOTYPE_MODE=false` 与 `API_INTERNAL_URL=https://<后端域名>`（`apps/web/next.config.ts` 会将 `/api/*` 自动代理转发至后端）。
-- **安全约束**：已通过响应头 `X-Robots-Tag: noindex, nofollow` 禁止搜索引擎收录；公开预览站严禁录入真实个人数据，接入真实后端后建议在 Vercel 开启访问保护（Deployment Protection）。
+  - **原型预览阶段**：无需配置（默认开启原型模式，全部使用带「测试-勿用」前缀的假数据）。
+  - **M1 接入真实后端后**：构建期传入 `NEXT_PUBLIC_PROTOTYPE_MODE=false` 与 `API_INTERNAL_URL=https://<后端内网或域名>`（`apps/web/next.config.ts` 会将 `/api/*` 自动代理转发至后端）。
+- **安全约束**：已通过 [apps/web/next.config.ts](apps/web/next.config.ts) 对全路由返回 `X-Robots-Tag: noindex, nofollow` 禁止搜索引擎收录；严禁在测试环境录入真实个人数据或提交任何 CloudBase 凭证文件（如 `auth.json`）。
 
 ## 检查命令
 
