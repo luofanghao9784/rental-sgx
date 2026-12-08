@@ -33,13 +33,13 @@ export class InMemoryObjectStorage implements ObjectStoragePort {
 
   async moveToQuarantine(sourceKey: string, quarantineKey: string): Promise<void> {
     const object = this.require(sourceKey);
-    this.objects.delete(sourceKey);
+    this.objects.delete?.(sourceKey);
     this.objects.set(quarantineKey, object);
   }
 
   async archiveOrDeleteObject(objectKey: string, mode: 'ARCHIVE' | 'PURGE'): Promise<void> {
     const object = this.require(objectKey);
-    if (mode === 'PURGE') this.objects.delete(objectKey);
+    if (mode === 'PURGE') this.objects.delete?.(objectKey);
     else object.archived = true;
   }
 
