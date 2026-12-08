@@ -6,6 +6,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createFixedClock } from '@sgx/domain-rules/clock';
+import { maskName } from '@sgx/domain-rules/masking';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { encryptPii, hashPassword } from '../../src/auth/auth-crypto';
 import { AuthModule } from '../../src/auth/auth.module';
@@ -21,6 +22,17 @@ type ListItem = {
   id: string; projectId: string; archiveLabel: string; stage: TenantStage;
   masked: { name: string; idCard: string; phone: string };
   cohabitantCount: number; householdOccupancy: { hasActiveLease: boolean; activeContractIds: string[] };
+  version: number; createdAt: string;
+};
+type DetailItem = {
+  id: string; projectId: string; archiveLabel: string; stage: TenantStage;
+  masked: { name: string; idCard: string; phone: string };
+  emergencyContactMasked: { name: string; phone: string; relation: string };
+  birthDate: string; maritalStatus: string; workCity: string; ownsHighTechZoneProperty: boolean;
+  materials: Array<{ materialType: string; fileId: string; fileBizType: string; sealVerified: boolean }>;
+  householdOccupancy: { hasActiveLease: boolean; activeContractIds: string[] };
+  cohabitants: Array<{ id: string; masked: { name: string; idCard: string; phone: string }; relation: string }>;
+  reviews: Array<{ reviewStage: string; conclusion: string; opinion: string; reviewerRole: string; reviewerNameMasked: string; reviewedAt: string }>;
   version: number; createdAt: string;
 };
 type Envelope = { success?: boolean; data?: unknown; meta?: { pagination?: { page: number; pageSize: number; total: number } | null }; error?: { code: string; message: string } };
@@ -48,6 +60,10 @@ let tenantInitialId = '';
 let tenantFinalId = '';
 let tenantApprovedId = '';
 let activeContractId = '';
+let idCardFrontFileId = '';
+let householdCoverFileId = '';
+let initialReviewOpinion = '';
+let tenantCrossProjectId = '';
 
 async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown }) {
   const headers: Record<string, string> = {};
@@ -141,8 +157,15 @@ beforeEach(async () => {
   const contractBase = { projectId: projectA.id, roomId: room.id, entrustPartyId: entrustParty.id, leaseMode: 'INDIVIDUAL' as const, lessorNameSnapshot: '测试-勿用-出租方', signDate: new Date('2026-11-01'), startDate: new Date('2026-12-01'), endDate: new Date('2027-11-30'), monthlyRent: '1200.00', leaseTermMonths: 12, paymentMethod: 'QUARTERLY' as const, payAheadDays: 15, depositAmount: '1000.00', overdueDailyRate: '0.0200', terminationOverdueDays: 10, depositRefundDays: 7, roundPartialMonthUp: true, parameterConfigVersion: 1 };
   activeContractId = (await prisma.contract.create({ data: { ...contractBase, contractNo: '测试-勿用-CA-' + suffix, tenantRefId: tenantInitialId, status: 'ACTIVE' } })).id;
   await prisma.contract.create({ data: { ...contractBase, contractNo: '测试-勿用-CB-' + suffix, tenantRefId: tenantFinalId, status: 'TERMINATED' } });
+  idCardFrontFileId = randomUUID();
+  householdCoverFileId = randomUUID();
+  await prisma.tenantMaterial.create({ data: { projectId: projectA.id, tenantRefId: tenantInitialId, materialType: 'ID_CARD_FRONT', fileId: idCardFrontFileId, fileBizType: 'TENANT_ID_ORIGINAL' } });
+  await prisma.tenantMaterial.create({ data: { projectId: projectA.id, tenantRefId: tenantInitialId, materialType: 'HOUSEHOLD_COVER', fileId: householdCoverFileId, fileBizType: 'TENANT_QUALIFICATION_DOC', sealVerified: true } });
+  initialReviewOpinion = '测试-勿用-初审通过';
+  await prisma.tenantReviewRecord.create({ data: { projectId: projectA.id, tenantRefId: tenantInitialId, reviewStage: 'INITIAL', conclusion: 'PASS', opinion: initialReviewOpinion, reviewerId: randomUUID(), reviewerRole: 'LEASING', reviewerNameMasked: '测*****', reviewedAt: new Date('2026-11-20T02:00:00.000Z') } });
+  await prisma.tenantReviewRecord.create({ data: { projectId: projectA.id, tenantRefId: tenantApprovedId, reviewStage: 'FINAL', conclusion: 'PASS', opinion: '测试-勿用-终审核通过', reviewerId: randomUUID(), reviewerRole: 'BUSINESS_MANAGER', reviewerNameMasked: '测******', reviewedAt: new Date('2026-11-25T02:00:00.000Z') } });
   const householdB = await prisma.tenantHousehold.create({ data: { projectId: projectB.id, householdKeyCipher: encryptPii('测试-勿用-户B-' + suffix), householdBlindIndex: 'bi-hb-' + suffix } });
-  await createTenant({ projectId: projectB.id, householdId: householdB.id, label: '测试-勿用-跨项目租客', stage: 'PENDING_INITIAL', index: 9 });
+  tenantCrossProjectId = (await createTenant({ projectId: projectB.id, householdId: householdB.id, label: '测试-勿用-跨项目租客', stage: 'PENDING_INITIAL', index: 9 })).id;
   projectAId = projectA.id;
   projectBId = projectB.id;
 });
@@ -206,5 +229,67 @@ describe('租客列表 API（真 PG 集成）', () => {
       expect(res.status).toBe(400);
       expect(res.body.error?.code).toBe('VALIDATION_ERROR');
     }
+  });
+});
+
+describe('租客详情 API（真 PG 集成）', () => {
+  it('返回详情字段、材料、同住人、复核记录与家庭在租摘要并统一脱敏', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const res = await req('GET', '/api/v1/tenants/' + tenantInitialId, { token });
+    expect(res.status).toBe(200);
+    const detail = res.body.data as DetailItem;
+    expect(detail).toMatchObject({
+      id: tenantInitialId, projectId: projectAId, archiveLabel: '测试-勿用-张三', stage: 'PENDING_INITIAL', version: 0,
+      masked: { name: maskName('测试-勿用-张三'), idCard: '测试-勿****1234', phone: '138****8000' },
+      emergencyContactMasked: { name: maskName('测试-勿用-紧急联系人'), phone: '138****8001', relation: '父母' },
+      birthDate: '1990-01-01', maritalStatus: 'UNMARRIED', workCity: 'HANGZHOU', ownsHighTechZoneProperty: false,
+      householdOccupancy: { hasActiveLease: true, activeContractIds: [activeContractId] },
+    });
+    expect(detail.materials).toEqual([
+      { materialType: 'ID_CARD_FRONT', fileId: idCardFrontFileId, fileBizType: 'TENANT_ID_ORIGINAL', sealVerified: false },
+      { materialType: 'HOUSEHOLD_COVER', fileId: householdCoverFileId, fileBizType: 'TENANT_QUALIFICATION_DOC', sealVerified: true },
+    ]);
+    expect(detail.cohabitants).toHaveLength(2);
+    for (const cohabitant of detail.cohabitants) {
+      expect(cohabitant.masked).toEqual({ name: maskName('测试-勿用-同住人0'), idCard: '测试-勿****2345', phone: '138****8002' });
+      expect(cohabitant.relation).toBe('父母');
+    }
+    expect(detail.reviews).toEqual([
+      { reviewStage: 'INITIAL', conclusion: 'PASS', opinion: initialReviewOpinion, reviewerRole: 'LEASING', reviewerNameMasked: '测*****', reviewedAt: '2026-11-20T02:00:00.000Z' },
+    ]);
+    expect(typeof detail.createdAt).toBe('string');
+  });
+
+  it('无材料、无同住人、无复核记录与无合同的租客返回空数组与未在租摘要', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const finalDetail = await req('GET', '/api/v1/tenants/' + tenantFinalId, { token });
+    expect(finalDetail.status).toBe(200);
+    const body = finalDetail.body.data as DetailItem;
+    expect(body.materials).toEqual([]);
+    expect(body.cohabitants).toEqual([]);
+    expect(body.reviews).toEqual([]);
+    expect(body.householdOccupancy).toEqual({ hasActiveLease: false, activeContractIds: [] });
+    const approved = await req('GET', '/api/v1/tenants/' + tenantApprovedId, { token });
+    expect((approved.body.data as DetailItem).reviews.map((review) => review.reviewStage)).toEqual(['FINAL']);
+  });
+
+  it('跨项目与不存在租客返回同构 403，缺权限角色 403，未认证 401，全项目范围可跨项目查询', async () => {
+    const leasing = await createAndLogin(['LEASING'], [projectAId]);
+    const cross = await req('GET', '/api/v1/tenants/' + tenantCrossProjectId, { token: leasing });
+    const missing = await req('GET', '/api/v1/tenants/' + randomUUID(), { token: leasing });
+    expect(cross.status).toBe(403);
+    expect(missing.status).toBe(403);
+    expect(cross.body.error).toEqual(missing.body.error);
+    const finance = await createAndLogin(['FINANCE'], [projectAId]);
+    const denied = await req('GET', '/api/v1/tenants/' + tenantInitialId, { token: finance });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauthorized = await req('GET', '/api/v1/tenants/' + tenantInitialId);
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.data).toBeUndefined();
+    const allProjects = await createAndLogin(['LEASING'], [], 'ALL_PROJECTS');
+    const crossRead = await req('GET', '/api/v1/tenants/' + tenantCrossProjectId, { token: allProjects });
+    expect(crossRead.status).toBe(200);
+    expect((crossRead.body.data as DetailItem).projectId).toBe(projectBId);
   });
 });
