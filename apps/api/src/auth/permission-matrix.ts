@@ -60,22 +60,33 @@ export const PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
 ];
 
 /**
- * RQ-002 §3.2 的 project:create 单元格：LEASING/BUSINESS_MANAGER/REGIONAL_MANAGER 待确认、
- * FINANCE 拒绝，且建项目不绑定项目范围（requiresProjectScope=false）。
- * TBD-RQ002-09 未拍板前先登记为 TBD 扩展行，不改动 P-01 已签字的 PERMISSION_MATRIX（22 行）；
- * 拍板完成后整体迁入 PERMISSION_MATRIX，并同步矩阵操作数断言。
+ * TBD-AUTH-01 / TBD-FILE-08 / TBD-RQ002-09 待签字扩展层：与 P-01 已签字 PERMISSION_MATRIX（22 行）分表维护，基础矩阵零改动。
+ * - project:create（RQ-002 §3.2）：LEASING/BUSINESS_MANAGER/REGIONAL_MANAGER 待确认、FINANCE 拒绝，且不绑定项目范围。
+ * - file:* 5 行（P-02 §3.3 新增操作码）：未签字单元格保持 PENDING，待负责人签字固化后再迁入 PERMISSION_MATRIX 并同步矩阵操作数断言。
+ * 扩展行仅参与运行时判定（见 RUNTIME_PERMISSION_MATRIX），不写入已签字的 profile.permissions。
  */
 export const TBD_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('project:create', '#56', [PENDING, DENY, PENDING, PENDING], false),
 ];
 
-/** 运行时实际参与判定的矩阵：P-01 已固化行 + 等待负责人拍板的 TBD 扩展行。 */
+/** P-02 §3.3 文件操作码待签字扩展层（与 #260 的 project:create 行分表维护，便于各自拍板后独立迁入基础矩阵）。 */
+export const TBD_FILE_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('file:upload', '#50', [ALLOW, PENDING, PENDING, PENDING]),
+  row('file:download', '#50', [ALLOW, PENDING, PENDING, PENDING]),
+  row('file:original_grant', '#19', [PENDING, PENDING, PENDING, PENDING]),
+  row('file:delete', '#50', [PENDING, PENDING, PENDING, PENDING]),
+  row('file:legal_hold', '#50', [PENDING, PENDING, PENDING, PENDING]),
+];
+
+/** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
+/** 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* 待签字扩展层（Guard 与业务服务统一读取此常量）。 */
+export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
-  return EVALUATED_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
+  return RUNTIME_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
 }
 
 export const FAIL_CLOSED_MULTI_ROLE_STRATEGY: RoleDecisionMergeStrategy = Object.freeze({
@@ -94,10 +105,10 @@ export function evaluatePermission(
   return strategy.merge(roles.map((role) => entry.decisions[role]));
 }
 
-/** 仅返回已固化 ALLOW 的操作码，用于写入 AuthProfilePayload.permissions。 */
+/** 仅返回已固化 ALLOW 的操作码（只遍历已签字 PERMISSION_MATRIX），用于写入 AuthProfilePayload.permissions；TBD 扩展行不进入已签字权限清单。 */
 export function permissionsForRoles(
   roles: readonly InternalRoleCode[],
   strategy: RoleDecisionMergeStrategy = FAIL_CLOSED_MULTI_ROLE_STRATEGY,
 ): string[] {
-  return EVALUATED_PERMISSION_MATRIX.filter((entry) => evaluatePermission(entry.operationCode, roles, strategy) === ALLOW).map((entry) => entry.operationCode);
+  return PERMISSION_MATRIX.filter((entry) => evaluatePermission(entry.operationCode, roles, strategy) === ALLOW).map((entry) => entry.operationCode);
 }
