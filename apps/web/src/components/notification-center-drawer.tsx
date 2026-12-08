@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bell, CheckCircle2, X } from 'lucide-react';
 import { apiRequest, ApiClientError } from '@/lib/api';
 import {
@@ -47,6 +48,15 @@ export function NotificationCenterDrawer() {
     return () => { active = false; };
   }, [open, prototype, profile]);
 
+  useEffect(() => {
+    if (!open) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open]);
+
   async function handleAck(item: NotificationCenterItem) {
     if (!canAck || busyId) return;
     setErrorMsg(null);
@@ -72,10 +82,18 @@ export function NotificationCenterDrawer() {
         )}
       </button>
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          <button type="button" aria-label="关闭通知中心" onClick={() => setOpen(false)} className="mw-modal-backdrop absolute inset-0" />
-          <aside role="dialog" aria-modal="true" aria-label="通知中心" data-testid="notification-center-drawer" className="relative flex h-full w-[380px] max-w-[92vw] flex-col border-l border-mw-border bg-white shadow-xl">
+      {open && typeof document !== 'undefined'
+        ? createPortal(
+          <div className="fixed inset-0 z-[60] flex justify-end">
+            <button
+              type="button"
+              aria-label="关闭通知中心"
+              data-testid="notification-drawer-backdrop"
+              onClick={() => setOpen(false)}
+              className="mw-modal-backdrop absolute inset-0"
+            />
+            <div className="relative z-10 flex h-full w-[380px] max-w-[92vw] flex-col border-l border-mw-border bg-white shadow-xl">
+              <aside role="dialog" aria-modal="true" aria-label="通知中心" data-testid="notification-center-drawer" className="flex h-full w-full flex-col">
             <header className="flex h-14 shrink-0 items-center justify-between border-b border-mw-border px-4">
               <div className="flex items-center gap-2">
                 <h2 className="text-[14px] font-semibold text-mw-ink">通知与告警中心</h2>
@@ -116,9 +134,12 @@ export function NotificationCenterDrawer() {
                 </div>
               ))}
             </div>
-          </aside>
-        </div>
-      )}
+              </aside>
+            </div>
+          </div>,
+          document.body,
+        )
+        : null}
     </>
   );
 }

@@ -103,6 +103,13 @@ test('顶栏通知中心抽屉筛选、状态恢复展示与告警确认交互�
 
   const drawer = page.getByTestId('notification-center-drawer');
   await expect(drawer).toBeVisible();
+  const viewport = page.viewportSize();
+  const drawerBox = await drawer.boundingBox();
+  expect(viewport !== null && drawerBox !== null && drawerBox.height >= viewport.height - 4).toBe(true);
+  const backdropBox = await page.getByTestId('notification-drawer-backdrop').boundingBox();
+  expect(viewport !== null && backdropBox !== null && backdropBox.height >= viewport.height - 4).toBe(true);
+  const firstItemBox = await drawer.locator('[data-testid^="notification-item-"]').first().boundingBox();
+  expect(viewport !== null && firstItemBox !== null && firstItemBox.y >= 80 && firstItemBox.y + firstItemBox.height <= viewport.height).toBe(true);
   await expect(drawer.locator('[data-testid^="notification-item-"]')).toHaveCount(3);
 
   await drawer.getByRole('button', { name: '已自动停止' }).click();
