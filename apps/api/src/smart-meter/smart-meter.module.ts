@@ -8,6 +8,7 @@ import { PrismaService } from '../common/prisma.service';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
 import { SMART_METER_GATEWAY_PORT, type SmartMeterGatewayPort } from '../notification/notification.rules';
 import { METER_WRITE_IDEMPOTENCY_STORE } from './meter-write-support';
+import { MeterPowerService } from './meter-power.service';
 import { MeterRechargeService } from './meter-recharge.service';
 import { SimulatedSmartMeterGatewayAdapter } from './simulated-smart-meter.gateway';
 import { METER_TARIFF_IDEMPOTENCY_STORE, MeterTariffService } from './meter-tariff.service';
@@ -38,6 +39,7 @@ export class SmartMeterModule {
         SimulatedSmartMeterGatewayAdapter,
         SmartMeterReadService,
         MeterRechargeService,
+        MeterPowerService,
         MeterTariffService,
         { provide: SMART_METER_TENANT_ROOM_ACCESS_PORT, useValue: options.tenantRoomAccessPort ?? DENY_ALL_TENANT_ROOM_ACCESS },
         options.gateway === undefined
