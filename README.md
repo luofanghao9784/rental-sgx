@@ -138,7 +138,7 @@ pnpm build         # domain-rules + api + web 构建
 2. 从 `main` 切分支，命名 `feat/<issue号>-<简述>`、`fix/<issue号>-<简述>` 或 `chore/<issue号>-<简述>`。
 3. 提交并推送后开 PR：标题与正文用简体中文，正文第一行 `Closes #<issue>`，其余按 PR 模板的 6 个二级标题填写。
 4. 等 CI 全绿（CI、Test integrity、Test integrity self-test 三个 workflow）。
-5. 由负责人评审并合并；任何人都不直推 `main`、不自行合并。
+5. CI 全绿且按 `AGENTS.md` 完成自查后，由 Agent 执行 squash 合并并同步推进测试环境发布；用户仅提需求并在测试环境中验收结果。任何人都不直推 `main`。
 
 守卫会拦住的行为包括：改冻结路径、删除或弱化断言、跳过测试、加重试或拉长超时、新增自写掩码字面量、空提交、PR 描述缺标题或缺 `Closes #<issue>`。
 
