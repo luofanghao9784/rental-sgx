@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+export const FILE_BIZ_TYPES = ['TENANT_ID_ORIGINAL', 'TENANT_QUALIFICATION_DOC', 'CONTRACT_SCAN', 'REPAIR_PHOTO', 'CHECKOUT_INSPECTION_PHOTO', 'PROPERTY_ATTACHMENT'] as const;
+export const FILE_SENSITIVITIES = ['GENERAL_ATTACHMENT', 'ORIGINAL_DOCUMENT'] as const;
+export const FILE_SCAN_STATUSES = ['PENDING_SCAN', 'CLEAN', 'INFECTED', 'QUARANTINED'] as const;
+export const FILE_LIFECYCLE_STATUSES = ['ACTIVE', 'SOFT_DELETED', 'EXPIRED_ARCHIVED', 'PURGED'] as const;
+
+export const FileBizTypeSchema = z.enum(FILE_BIZ_TYPES);
+export const FileSensitivitySchema = z.enum(FILE_SENSITIVITIES);
+export const FileScanStatusSchema = z.enum(FILE_SCAN_STATUSES);
+export const FileLifecycleStatusSchema = z.enum(FILE_LIFECYCLE_STATUSES);
+export const UuidSchema = z.string().uuid();
+export const Sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** POST /api/v1/projects/:projectId/files 请求体（TBD-FILE-02：服务端受控流中转，文件体 base64 传输）。 */
+export const UploadFileBodySchema = z
+  .object({
+    fileName: z.string().trim().min(1).max(255),
+    mimeType: z.string().trim().min(1).max(255).optional(),
+    bizType: FileBizTypeSchema,
+    roomId: UuidSchema.optional(),
+    bizRefId: UuidSchema.optional(),
+    contentBase64: z.string().min(1),
+    expectedSha256: Sha256HexSchema.optional(),
+  })
+  .strict();
+export type UploadFileBody = z.infer<typeof UploadFileBodySchema>;
+
+/** 上传/元数据摘要响应：sizeBytes 以 number 输出（DB 为 BigInt），不含 objectKey 与原始敏感文件名明文。 */
+export const FileAssetMetadataSchema = z.object({
+  fileId: UuidSchema,
+  projectId: UuidSchema,
+  roomId: UuidSchema.nullable(),
+  bizType: FileBizTypeSchema,
+  sensitivity: FileSensitivitySchema,
+  mimeType: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  sha256: Sha256HexSchema,
+  scanStatus: FileScanStatusSchema,
+  lifecycleStatus: FileLifecycleStatusSchema,
+  uploadedAt: z.string().min(1),
+  version: z.number().int().nonnegative(),
+});
+export type FileAssetMetadata = z.infer<typeof FileAssetMetadataSchema>;
