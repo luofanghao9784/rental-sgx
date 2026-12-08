@@ -1,7 +1,11 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { CLOCK_PORT, SystemClock, type ClockPort } from '@sgx/domain-rules/clock';
+import { AuditLogWriter } from '../audit/audit-log.writer';
+import { AuditModule } from '../audit/audit.module';
+import { ProjectScopeGuard, RbacPermissionGuard } from '../auth/rbac.guards';
 import type { FileStoragePolicyConfig, ObjectStoragePort } from '../file-storage/ports';
 import { PrismaService } from '../common/prisma.service';
+import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
 import {
   FILES_CAPABILITY_SWITCHES,
   FILES_DEFAULT_CAPABILITY_SWITCHES,
@@ -10,13 +14,17 @@ import {
   FILES_POLICY_CONFIG,
   type FileCapabilitySwitches,
 } from './files.constants';
+import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
+import { ProjectFilesController } from './project-files.controller';
 
 export interface FilesModuleOptions {
   clock?: ClockPort;
   storagePort?: ObjectStoragePort;
   policyConfig?: FileStoragePolicyConfig;
   capabilitySwitches?: Partial<FileCapabilitySwitches>;
+  /** 测试注入审计写入器失败桩用；生产不传，使用 AuditModule 的同事务实现。 */
+  auditWriter?: AuditLogWriter;
 }
 
 @Module({})
@@ -25,14 +33,21 @@ export class FilesModule {
     const clock = options.clock ?? new SystemClock();
     return {
       module: FilesModule,
+      imports: [AuditModule.forRoot({ clock })],
+      controllers: [ProjectFilesController],
       providers: [
         PrismaService,
         { provide: CLOCK_PORT, useValue: clock },
         { provide: FILES_OBJECT_STORAGE_PORT, useValue: options.storagePort ?? new InMemoryObjectStorage() },
         { provide: FILES_POLICY_CONFIG, useValue: options.policyConfig ?? FILES_DEFAULT_POLICY_CONFIG },
         { provide: FILES_CAPABILITY_SWITCHES, useValue: { ...FILES_DEFAULT_CAPABILITY_SWITCHES, ...options.capabilitySwitches } },
+        FilesService,
+        SharedStaffAndEntrustAuthGuard,
+        RbacPermissionGuard,
+        ProjectScopeGuard,
+        ...(options.auditWriter ? [{ provide: AuditLogWriter, useValue: options.auditWriter }] : []),
       ],
-      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES],
+      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService],
     };
   }
 }
