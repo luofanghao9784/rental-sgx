@@ -14,10 +14,25 @@ export interface NotificationChannelPort {
   send(input: { dispatchId: string; recipientId: string; templateKey: string; summary: Record<string, string> }): Promise<{ accepted: boolean; providerMsgId?: string; errorCode?: string }>;
 }
 
+export type MeterGatewayReadingSource = 'GATEWAY_SYNC' | 'SIMULATED_STUB';
+export type MeterGatewayPowerState = 'ON' | 'OFF';
+
+/**
+ * RQ-009 §6.1 电表网关端口：P-04 通知调度与智能电表服务共用。
+ * - 模拟桩实现见 apps/api/src/smart-meter/simulated-smart-meter.gateway.ts；
+ * - REAL_GATEWAY 适配器尚未上线，未实现时抛 501 METER_GATEWAY_NOT_IMPLEMENTED。
+ */
 export interface SmartMeterGatewayPort {
-  readBalance(meterId: string): Promise<{ meterId: string; balanceYuan: string; powerState: 'ON' | 'OFF'; readAtUtc: string }>;
-  cutOffPower(input: { meterId: string; reason: 'BALANCE_DEPLETED'; idempotencyKey: string }): Promise<{ powerState: 'OFF' }>;
-  restorePower(input: { meterId: string; reason: 'RECHARGED'; idempotencyKey: string }): Promise<{ powerState: 'ON' }>;
+  readMeter(meterId: string): Promise<{
+    meterId: string;
+    readingKwh: string;
+    balanceYuan: string;
+    powerState: MeterGatewayPowerState;
+    readAtUtc: string;
+    source: MeterGatewayReadingSource;
+  }>;
+  cutOffPower(input: { meterId: string; reason: 'BALANCE_DEPLETED' | 'MANUAL'; idempotencyKey: string }): Promise<{ powerState: 'OFF' }>;
+  restorePower(input: { meterId: string; reason: 'RECHARGED' | 'MANUAL'; idempotencyKey: string }): Promise<{ powerState: 'ON' }>;
 }
 
 export interface NotificationScanSnapshot {

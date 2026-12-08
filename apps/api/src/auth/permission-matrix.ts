@@ -78,10 +78,29 @@ export const TBD_FILE_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('file:legal_hold', '#50', [PENDING, PENDING, PENDING, PENDING]),
 ];
 
+/**
+ * RQ-009 §3.2 智能电表操作码待签字扩展层（Issue #209）：与已签字基础矩阵分表维护，旧矩阵 22 行零改动。
+ * - smart_meter:read：LEASING/FINANCE 允许，BUSINESS_MANAGER/REGIONAL_MANAGER 待确认；
+ * - smart_meter:recharge：FINANCE 允许，LEASING 待确认，BUSINESS_MANAGER/REGIONAL_MANAGER 拒绝；
+ * - smart_meter:config / smart_meter:power_control / smart_meter:simulate_reading：均未签字，PENDING fail-closed。
+ * 全部 requiresProjectScope=true；拍板后整体迁入 PERMISSION_MATRIX 并同步矩阵操作数断言。
+ */
+export const TBD_SMART_METER_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('smart_meter:read', '#209', [ALLOW, ALLOW, PENDING, PENDING]),
+  row('smart_meter:config', '#209', [PENDING, PENDING, PENDING, PENDING]),
+  row('smart_meter:recharge', '#209', [PENDING, ALLOW, DENY, DENY]),
+  row('smart_meter:power_control', '#209', [PENDING, DENY, PENDING, PENDING]),
+  row('smart_meter:simulate_reading', '#209', [PENDING, DENY, PENDING, PENDING]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
-/** 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* 待签字扩展层（Guard 与业务服务统一读取此常量）。 */
+/**
+ * 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* 扩展层（长度被既有测试锁定为 28）。
+ * RQ-009 smart_meter:* 不并入此处：其协议要求 config/power_control/simulate_reading 在路由守卫 fail-closed，
+ * read/recharge 的允许判定由智能电表服务通过 evaluateTbdSmartMeterPermission 在本域内完成，避免改动旧基线。
+ */
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
@@ -101,6 +120,17 @@ export function evaluatePermission(
   strategy: RoleDecisionMergeStrategy = FAIL_CLOSED_MULTI_ROLE_STRATEGY,
 ): MatrixDecision {
   const entry = getMatrixEntry(operationCode);
+  if (!entry || roles.length === 0) return PENDING;
+  return strategy.merge(roles.map((role) => entry.decisions[role]));
+}
+
+/** RQ-009 智能电表待签字扩展层求值：仅在本域服务内使用；未知码、空角色与多角色均 fail-closed 为 PENDING。 */
+export function evaluateTbdSmartMeterPermission(
+  operationCode: string,
+  roles: readonly InternalRoleCode[],
+  strategy: RoleDecisionMergeStrategy = FAIL_CLOSED_MULTI_ROLE_STRATEGY,
+): MatrixDecision {
+  const entry = TBD_SMART_METER_PERMISSION_MATRIX.find((item) => item.operationCode === operationCode);
   if (!entry || roles.length === 0) return PENDING;
   return strategy.merge(roles.map((role) => entry.decisions[role]));
 }
