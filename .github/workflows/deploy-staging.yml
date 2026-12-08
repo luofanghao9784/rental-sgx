@@ -1,0 +1,66 @@
+name: Deploy Staging
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-and-smoke:
+    name: 部署 CloudBase 测试环境并冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout clean ref
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Export clean archive
+        run: |
+          rm -rf /tmp/sgx-cloudbase-src
+          mkdir -p /tmp/sgx-cloudbase-src
+          git archive --format=tar HEAD | tar -x -C /tmp/sgx-cloudbase-src
+
+      - name: Deploy rental-sgx-web to CloudBase
+        env:
+          TCB_ENV_ID: ${{ secrets.TCB_ENV_ID }}
+          CLOUDBASE_API_KEY: ${{ secrets.CLOUDBASE_API_KEY }}
+        run: |
+          if [ -z "$TCB_ENV_ID" ] || [ -z "$CLOUDBASE_API_KEY" ]; then
+            echo "::error::缺少 TCB_ENV_ID 或 CLOUDBASE_API_KEY secret"
+            exit 1
+          fi
+          npx -y -p @cloudbase/cli tcb login --cloudbase-api-key "$CLOUDBASE_API_KEY" -e "$TCB_ENV_ID"
+          printf '\n' | npx -y -p @cloudbase/cli tcb cloudrun deploy \
+            --env-id "$TCB_ENV_ID" \
+            --service-name rental-sgx-web \
+            --source /tmp/sgx-cloudbase-src \
+            --port 3000 \
+            --open-access-types PUBLIC \
+            --force \
+            --wait
+
+      - name: Clean temporary archive
+        if: always()
+        run: rm -rf /tmp/sgx-cloudbase-src
+
+      - name: Smoke test staging
+        env:
+          STAGING_URL: ${{ secrets.STAGING_URL }}
+        run: |
+          if [ -z "$STAGING_URL" ]; then
+            echo "::error::缺少 STAGING_URL secret"
+            exit 1
+          fi
+          node scripts/deploy/smoke-staging.mjs
