@@ -12,8 +12,11 @@ import { AuthModule } from '../../src/auth/auth.module';
 import { DomainHttpException, GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from '../../src/common/http-envelope';
 import { PrismaService } from '../../src/common/prisma.service';
 import { HealthController } from '../../src/health.controller';
+import type { InternalActorContext } from '../../src/auth/auth.constants';
+import { StubDoorLockGateway } from '../../src/property/ports/door-lock-gateway.stub';
 import { PropertyModule } from '../../src/property/property.module';
 import { assertNoVacantDays, projectCreateSchema } from '../../src/property/property-write.schemas';
+import { PropertyWriteService } from '../../src/property/property-write.service';
 
 type StaffRole = 'LEASING' | 'FINANCE' | 'BUSINESS_MANAGER' | 'REGIONAL_MANAGER';
 type DataScopeMode = 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS';
@@ -27,6 +30,7 @@ const withSchema = (rawUrl: string, schema: string) => {
   return url.toString();
 };
 const clock = createFixedClock('2026-12-08');
+const stubDoorLockGateway = new StubDoorLockGateway();
 const buildingBody = (overrides: Record<string, unknown> = {}) => ({ code: '测试-勿用-新楼', name: '测试-勿用-新楼', floorCount: 28, roomsPerFloor: 8, ...overrides });
 const roomBody = (overrides: Record<string, unknown> = {}) => ({ buildingId: buildingAId, floor: 1, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00', ...overrides });
 const VALID_PROJECT_BODY = {
@@ -37,7 +41,7 @@ const VALID_PROJECT_BODY = {
 };
 
 @Module({
-  imports: [AuthModule.forRoot(clock), PropertyModule.forRoot({ clock })],
+  imports: [AuthModule.forRoot(clock), PropertyModule.forRoot({ clock, doorLockGateway: stubDoorLockGateway })],
   controllers: [HealthController],
   providers: [PrismaService, { provide: APP_INTERCEPTOR, useClass: ResponseEnvelopeInterceptor }, { provide: APP_FILTER, useClass: GlobalHttpExceptionFilter }],
 })
@@ -871,3 +875,159 @@ describe('RQ-002 宽带缴费方式与开通/停用/注销（§4.4、§6.2、§7
     expect(storedB.version).toBe(0);
   });
 });
+
+describe('RQ-002 智能门锁开通/收回（§4.4、§6.2、§7 AC-3）', () => {
+  let lockRoomId = '';
+  let lockStaffId = '';
+  const doorLockPayload = (overrides: Record<string, unknown> = {}) => ({ expectedVersion: 0, ...overrides });
+  const doorLockRequest = (action: 'grant' | 'revoke', token: string, body: unknown, idempotencyKey: string = randomUUID()) =>
+    req('POST', `/api/v1/rooms/${lockRoomId}/door-lock/${action}`, { token, body, idempotencyKey });
+  const doorLockService = () => app.get(PropertyWriteService);
+  const serviceActor = (): InternalActorContext => ({
+    actorType: 'INTERNAL_STAFF',
+    staffId: lockStaffId,
+    sessionId: '测试-勿用-门锁会话',
+    roles: ['LEASING'],
+    projectScope: { mode: 'ALL_PROJECTS', projectIds: [] },
+    permissions: [],
+  });
+
+  beforeEach(async () => {
+    const room = await prisma.room.create({
+      data: { projectId: projectAId, buildingId: buildingAId, roomNumber: `测试-勿用-LOCK-${randomUUID().slice(0, 8)}`, floor: 2, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '25.00' },
+    });
+    lockRoomId = room.id;
+    const suffix = randomUUID().slice(0, 8);
+    const staff = await prisma.staffAccount.create({
+      data: {
+        username: `测试-勿用-door-lock-${suffix}`,
+        passwordHash: hashPassword('SgxTestPass!2026'),
+        nameCipher: encryptPii('测试-勿用-门锁'),
+        nameBlindIndex: `bi-lock-n-${suffix}`,
+        phoneCipher: encryptPii('13800138000'),
+        phoneBlindIndex: `bi-lock-p-${suffix}`,
+        dataScopeMode: 'ALL_PROJECTS',
+      },
+    });
+    lockStaffId = staff.id;
+  });
+
+  it('HTTP 入口 fail-closed：四类内部角色与 ASSIGNED 均 403 AUTH_FORBIDDEN，未认证 401，且零写入', async () => {
+    for (const role of ['LEASING', 'FINANCE', 'BUSINESS_MANAGER', 'REGIONAL_MANAGER'] as const) {
+      const token = await createAndLogin([role], [], 'ALL_PROJECTS');
+      for (const action of ['grant', 'revoke'] as const) {
+        const res = await doorLockRequest(action, token, doorLockPayload());
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe('AUTH_FORBIDDEN');
+        expect(res.body.data).toBeUndefined();
+      }
+    }
+    const assignedToken = await createAndLogin(['LEASING'], [projectAId], 'ASSIGNED_PROJECTS');
+    const assigned = await doorLockRequest('grant', assignedToken, doorLockPayload());
+    expect(assigned.status).toBe(403);
+    expect(assigned.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const anonymous = await req('POST', `/api/v1/rooms/${lockRoomId}/door-lock/grant`, { body: doorLockPayload(), idempotencyKey: randomUUID() });
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.body.error?.code).toBe('AUTH_UNAUTHORIZED');
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: lockRoomId }, select: { doorLockStatus: true, version: true } });
+    expect(stored.doorLockStatus).toBe('NOT_PROVISIONED');
+    expect(stored.version).toBe(0);
+    expect(await prisma.roomDoorLockEvent.count({ where: { roomId: lockRoomId } })).toBe(0);
+  });
+
+  it('service 直连 GRANT：门锁开通落事件与审计，重复开通 409 LOCK_ALREADY_ACTIVE 零变更', async () => {
+    const produced = await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), randomUUID(), serviceActor(), '测试-勿用-request-lock-grant');
+    expect(produced.doorLockStatus).toBe('ACTIVE');
+    expect(produced.version).toBe(1);
+    const producedGatewayRefId = produced.gatewayRefId as string;
+    expect(producedGatewayRefId.startsWith('stub-lock-')).toBe(true);
+    const stored = await prisma.room.findUniqueOrThrow({ where: { id: lockRoomId }, select: { doorLockStatus: true, version: true } });
+    expect(stored.doorLockStatus).toBe('ACTIVE');
+    expect(stored.version).toBe(1);
+    const events = await prisma.roomDoorLockEvent.findMany({ where: { roomId: lockRoomId } });
+    expect(events).toHaveLength(1);
+    expect(events[0].action).toBe('GRANT');
+    expect(events[0].gatewayResult).toBe('SUCCESS');
+    expect(events[0].gatewayRefId).toBe(produced.gatewayRefId);
+    expect(events[0].operatorId).toBe(lockStaffId);
+    const audits = await prisma.auditLog.findMany({ where: { resourceId: lockRoomId, actionCode: 'room:lock_grant' } });
+    expect(audits).toHaveLength(1);
+    expect(audits[0].outcome).toBe('SUCCESS');
+    expect(audits[0].projectId).toBe(projectAId);
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload({ expectedVersion: 1 }), randomUUID(), serviceActor(), '测试-勿用-request-lock-grant-2'),
+    ).rejects.toMatchObject({ errorCode: 'LOCK_ALREADY_ACTIVE' });
+    expect(await prisma.roomDoorLockEvent.count({ where: { roomId: lockRoomId } })).toBe(1);
+  });
+
+  it('service 直连 REVOKE：未开通与重复收回均 409 LOCK_ALREADY_REVOKED，收回成功后可重新开通', async () => {
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload(), randomUUID(), serviceActor(), '测试-勿用-request-lock-revoke-empty'),
+    ).rejects.toMatchObject({ errorCode: 'LOCK_ALREADY_REVOKED' });
+    await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), randomUUID(), serviceActor(), '测试-勿用-request-lock-grant-revoke');
+    const revoked = await doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload({ expectedVersion: 1 }), randomUUID(), serviceActor(), '测试-勿用-request-lock-revoke');
+    expect(revoked.doorLockStatus).toBe('REVOKED');
+    expect(revoked.version).toBe(2);
+    const revokeEvents = await prisma.roomDoorLockEvent.findMany({ where: { roomId: lockRoomId, action: 'REVOKE' } });
+    expect(revokeEvents).toHaveLength(1);
+    expect(revokeEvents[0].gatewayResult).toBe('SUCCESS');
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload({ expectedVersion: 2 }), randomUUID(), serviceActor(), '测试-勿用-request-lock-revoke-2'),
+    ).rejects.toMatchObject({ errorCode: 'LOCK_ALREADY_REVOKED' });
+    const regranted = await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload({ expectedVersion: 2 }), randomUUID(), serviceActor(), '测试-勿用-request-lock-grant-3');
+    expect(regranted.doorLockStatus).toBe('ACTIVE');
+    expect(regranted.version).toBe(3);
+  });
+
+  it('网关超时/失败：504 LOCK_GATEWAY_TIMEOUT 与 502 LOCK_GATEWAY_FAILED 均不推进房态与版本，失败事件/审计独立事务落库，同键重试可成功', async () => {
+    const retryKey = randomUUID();
+    for (const item of [{ outcome: 'TIMEOUT' as const, errorCode: 'LOCK_GATEWAY_TIMEOUT', status: 504 }, { outcome: 'FAILED' as const, errorCode: 'LOCK_GATEWAY_FAILED', status: 502 }]) {
+      stubDoorLockGateway.scriptOutcomes(item.outcome);
+      let gatewayError: DomainHttpException | null = null;
+      try {
+        await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), `${retryKey}-${item.outcome}`, serviceActor(), `测试-勿用-request-lock-gateway-${item.outcome}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(DomainHttpException);
+        gatewayError = error as DomainHttpException;
+      }
+      expect(gatewayError?.errorCode).toBe(item.errorCode);
+      expect(gatewayError?.getStatus()).toBe(item.status);
+      const stored = await prisma.room.findUniqueOrThrow({ where: { id: lockRoomId }, select: { doorLockStatus: true, version: true } });
+      expect(stored.doorLockStatus).toBe('NOT_PROVISIONED');
+      expect(stored.version).toBe(0);
+      const failureEvents = await prisma.roomDoorLockEvent.findMany({ where: { roomId: lockRoomId, gatewayResult: item.outcome } });
+      expect(failureEvents).toHaveLength(1);
+      expect(failureEvents[0].gatewayRefId).toBeNull();
+      expect(failureEvents[0].credentialDigest).toBeNull();
+      const failureAudits = await prisma.auditLog.findMany({ where: { resourceId: lockRoomId, actionCode: 'room:lock_grant', reason: item.outcome } });
+      expect(failureAudits).toHaveLength(1);
+      expect(failureAudits[0].outcome).toBe('FAILURE');
+    }
+    const retried = await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), retryKey, serviceActor(), '测试-勿用-request-lock-gateway-retry');
+    expect(retried.doorLockStatus).toBe('ACTIVE');
+    expect(retried.version).toBe(1);
+  });
+
+  it('幂等与 CAS：同键重放同 eventId，同键异载荷 409 IDEMPOTENCY_KEY_CONFLICT，陈旧版本 409 VERSION_CONFLICT，空键 400', async () => {
+    const replayKey = randomUUID();
+    const first = await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), replayKey, serviceActor(), '测试-勿用-request-lock-idem-1');
+    const replay = await doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload(), replayKey, serviceActor(), '测试-勿用-request-lock-idem-2');
+    expect(replay.eventId).toBe(first.eventId);
+    expect(replay.version).toBe(1);
+    expect(await prisma.roomDoorLockEvent.count({ where: { roomId: lockRoomId } })).toBe(1);
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'GRANT', doorLockPayload({ remark: '测试-勿用-异载荷' }), replayKey, serviceActor(), '测试-勿用-request-lock-idem-3'),
+    ).rejects.toMatchObject({ errorCode: 'IDEMPOTENCY_KEY_CONFLICT' });
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload({ expectedVersion: 0 }), randomUUID(), serviceActor(), '测试-勿用-request-lock-cas-1'),
+    ).rejects.toMatchObject({ errorCode: 'VERSION_CONFLICT' });
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload({ expectedVersion: 1 }), '', serviceActor(), '测试-勿用-request-lock-cas-2'),
+    ).rejects.toMatchObject({ errorCode: 'IDEMPOTENCY_KEY_REQUIRED' });
+    await expect(
+      doorLockService().doorLockAction(lockRoomId, 'REVOKE', doorLockPayload({ expectedVersion: 1 }), 'short-key', serviceActor(), '测试-勿用-request-lock-cas-3'),
+    ).rejects.toMatchObject({ errorCode: 'IDEMPOTENCY_KEY_TOO_SHORT' });
+    expect(await prisma.roomDoorLockEvent.count({ where: { roomId: lockRoomId } })).toBe(1);
+  });
+});
+
