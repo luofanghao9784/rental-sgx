@@ -98,6 +98,17 @@ pnpm db:migrate   # prisma migrate dev
 pnpm db:down
 ```
 
+## Vercel 在线预览与测试部署
+
+在 Vercel 导入仓库 `luofanghao9784/rental-sgx` 时，将 **Root Directory** 设为 `apps/web`：
+
+- **构建与安装命令**：由 [apps/web/vercel.json](apps/web/vercel.json) 托管（`installCommand` 为 `pnpm install --frozen-lockfile`，`buildCommand` 先构建 `@sgx/domain-rules` 再构建 `@sgx/web`），Node 22 与 pnpm 9.15.0 由根 `package.json` 自动识别。
+- **实时预览**：绑定 GitHub 后，每个 PR 会自动生成独立 Preview URL，`main` 分支合入后自动更新线上测试域名。
+- **环境变量**：
+  - **原型预览阶段**：无需配置任何环境变量即可直接部署（默认开启原型模式，全部使用带「测试-勿用」前缀的假数据）。
+  - **M1 接入真实后端后**：配置 `NEXT_PUBLIC_PROTOTYPE_MODE=false` 与 `API_INTERNAL_URL=https://<后端域名>`（`apps/web/next.config.ts` 会将 `/api/*` 自动代理转发至后端）。
+- **安全约束**：已通过响应头 `X-Robots-Tag: noindex, nofollow` 禁止搜索引擎收录；公开预览站严禁录入真实个人数据，接入真实后端后建议在 Vercel 开启访问保护（Deployment Protection）。
+
 ## 检查命令
 
 ```bash
