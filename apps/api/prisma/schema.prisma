@@ -387,6 +387,11 @@ model Project {
   tenantMaterials        TenantMaterial[]
   tenantReviewRecords    TenantReviewRecord[]
   identityCardRegistries IdentityCardRegistry[]
+  roomStatusHistories    RoomStatusHistory[]
+  roomEarnestDeposits    RoomEarnestDeposit[]
+  moveInHandovers        MoveInHandover[]
+  roomExchangeChains     RoomExchangeChain[]
+  checkoutTriggerRecords CheckoutTriggerRecord[]
 
   @@map("projects")
 }
@@ -435,8 +440,11 @@ model Room {
   building        Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   furnitureItems  RoomFurnitureItem[]
   broadbandEvents RoomBroadbandEvent[]
-  doorLockEvents  RoomDoorLockEvent[]
-  roomPricing     RoomPricing?
+  doorLockEvents      RoomDoorLockEvent[]
+  roomPricing         RoomPricing?
+  roomStatusHistories RoomStatusHistory[]
+  roomEarnestDeposits RoomEarnestDeposit[]
+  moveInHandovers     MoveInHandover[]
 
   @@unique([projectId, roomNumber])
   @@unique([buildingId, floor, unitNo])
@@ -843,6 +851,7 @@ model Tenant {
   cohabitants     Cohabitant[]
   tenantMaterials TenantMaterial[]
   reviewRecords   TenantReviewRecord[]
+  earnestDeposits RoomEarnestDeposit[]
 
   @@index([projectId, stage])
   @@index([householdId])
@@ -948,4 +957,175 @@ model IdentityCardRegistry {
 
   @@index([tenantRefId])
   @@map("identity_card_registries")
+}
+
+enum EarnestDepositStatus {
+  HELD
+  OFFSET
+  REFUNDED
+  FORFEITED
+}
+
+enum EarnestOffsetMode {
+  RENT
+  DEPOSIT
+}
+
+enum HandoverDoorLockStatus {
+  PROVISIONED
+  FAILED_WITH_REMARK
+}
+
+enum HandoverItemCondition {
+  INTACT
+  DAMAGED
+}
+
+enum ExchangeReasonCategory {
+  HOUSE_ISSUE
+}
+
+enum ExchangeChainStatus {
+  INITIATED
+  APPROVED
+  SETTLED
+  CANCELLED
+}
+
+enum CheckoutSettlementBranch {
+  CONTRACT_EXPIRY
+  EARLY_TENANT_REASON
+  EARLY_HOUSE_ISSUE
+}
+
+model RoomStatusHistory {
+  id              String        @id @default(uuid()) @db.Uuid
+  projectId       String        @map("project_id") @db.Uuid
+  roomId          String        @map("room_id") @db.Uuid
+  fromStatus      RoomStatus    @map("from_status")
+  toStatus        RoomStatus    @map("to_status")
+  eventType       String        @map("event_type")
+  contractId      String?       @map("contract_id") @db.Uuid
+  checkoutId      String?       @map("checkout_id") @db.Uuid
+  actorType       ActorType     @map("actor_type")
+  actorId         String        @map("actor_id")
+  actorNameMasked String        @map("actor_name_masked")
+  reason          String
+  idempotencyKey  String        @map("idempotency_key")
+  occurredAt      DateTime      @map("occurred_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  room    Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, idempotencyKey])
+  @@index([projectId, roomId, occurredAt(sort: Asc)])
+  @@map("room_status_histories")
+}
+
+model RoomEarnestDeposit {
+  id               String               @id @default(uuid()) @db.Uuid
+  projectId        String               @map("project_id") @db.Uuid
+  roomId           String               @map("room_id") @db.Uuid
+  tenantRefId      String               @map("tenant_ref_id") @db.Uuid
+  amount           Decimal              @db.Decimal(14, 2)
+  status           EarnestDepositStatus
+  offsetMode       EarnestOffsetMode?     @map("offset_mode")
+  offsetContractId String?              @unique @map("offset_contract_id") @db.Uuid
+  forfeitReason    String?              @map("forfeit_reason")
+  receivedAt       DateTime             @map("received_at") @db.Timestamptz
+  settledAt        DateTime?            @map("settled_at") @db.Timestamptz
+  version          Int                  @default(0)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  room    Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, roomId, status])
+  @@map("room_earnest_deposits")
+}
+
+model MoveInHandover {
+  id               String                 @id @default(uuid()) @db.Uuid
+  projectId        String                 @map("project_id") @db.Uuid
+  contractId       String                 @unique @map("contract_id") @db.Uuid
+  roomId           String                 @map("room_id") @db.Uuid
+  signedDate       DateTime               @map("signed_date") @db.Date
+  meterReading     Decimal                @map("meter_reading") @db.Decimal(14, 2)
+  doorLockStatus   HandoverDoorLockStatus @map("door_lock_status")
+  gatewayRefId     String?                @map("gateway_ref_id")
+  remark           String?
+  attachmentFileId String?                @unique @map("attachment_file_id") @db.Uuid
+  signerId         String                 @map("signer_id") @db.Uuid
+  signerNameMasked String                 @map("signer_name_masked")
+  signedAt         DateTime               @map("signed_at") @db.Timestamptz
+  version          Int                    @default(0)
+
+  project Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  room    Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  items   MoveInHandoverItem[]
+
+  @@map("move_in_handovers")
+}
+
+model MoveInHandoverItem {
+  id           String                @id @default(uuid()) @db.Uuid
+  handoverId   String                @map("handover_id") @db.Uuid
+  sourceItemId String?               @map("source_item_id") @db.Uuid
+  name         String
+  category     FurnitureCategory
+  quantity     Int
+  brandModel   String?               @map("brand_model")
+  condition    HandoverItemCondition
+  note         String?
+
+  handover MoveInHandover @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+
+  @@index([handoverId])
+  @@map("move_in_handover_items")
+}
+
+model RoomExchangeChain {
+  id                String                 @id @default(uuid()) @db.Uuid
+  projectId         String                 @map("project_id") @db.Uuid
+  sourceContractId  String                 @unique @map("source_contract_id") @db.Uuid
+  sourceRoomId      String                 @map("source_room_id") @db.Uuid
+  targetRoomId      String                 @map("target_room_id") @db.Uuid
+  targetContractId  String?                @unique @map("target_contract_id") @db.Uuid
+  checkoutTriggerId String?                @map("checkout_trigger_id") @db.Uuid
+  reasonCategory    ExchangeReasonCategory @map("reason_category")
+  houseIssueReason  String                 @map("house_issue_reason")
+  evidenceFileId    String?                @unique @map("evidence_file_id") @db.Uuid
+  serviceFee        Decimal                @default(0.00) @map("service_fee") @db.Decimal(14, 2)
+  chainStatus       ExchangeChainStatus    @map("chain_status")
+  version           Int                    @default(0)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, chainStatus])
+  @@map("room_exchange_chains")
+}
+
+model CheckoutTriggerRecord {
+  id                   String                   @id @default(uuid()) @db.Uuid
+  projectId            String                   @map("project_id") @db.Uuid
+  contractId           String                   @unique @map("contract_id") @db.Uuid
+  roomId               String                   @map("room_id") @db.Uuid
+  applyDate            DateTime                 @map("apply_date") @db.Date
+  expectedDate         DateTime                 @map("expected_date") @db.Date
+  noticeDays           Int                      @map("notice_days")
+  earlyTermination     Boolean                  @map("early_termination")
+  settlementBranch     CheckoutSettlementBranch @map("settlement_branch")
+  houseIssueReason     String?                  @map("house_issue_reason")
+  amountPendingConfirm Boolean                  @map("amount_pending_confirm")
+  triggeredByActorType ActorType                @map("triggered_by_actor_type")
+  triggeredByActorId   String                   @map("triggered_by_actor_id")
+  version              Int                      @default(0)
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, roomId])
+  @@map("checkout_trigger_records")
 }
