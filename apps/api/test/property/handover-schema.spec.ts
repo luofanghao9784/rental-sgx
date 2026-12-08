@@ -10,7 +10,7 @@ describe('移交台账载荷契约（§4.6、§6.2）', () => {
   });
 
   it('拒绝 JSON number 面积、非法自然日、未知附件字段与缺失版本号', () => {
-    for (const body of [{ ...base, areaSqm: 1 }, { ...base, handoverDate: '2026-02-30' }, { ...base, attachmentFileId: '11111111-1111-4111-8111-111111111111' }, { ...base, expectedVersion: undefined }]) {
+    for (const body of [{ ...base, areaSqm: 1 }, { ...base, handoverDate: '2026-02-30' }, { ...base, attachmentFile: '11111111-1111-4111-8111-111111111111' }, { ...base, expectedVersion: undefined }]) {
       expect(() => handoverBatchCreateSchema.parse(body)).toThrow();
     }
   });
