@@ -36,6 +36,10 @@
     "./money-guard": {
       "types": "./src/money-guard.ts",
       "default": "./src/money-guard.ts"
+    },
+    "./masking-guard": {
+      "types": "./src/masking-guard.ts",
+      "default": "./src/masking-guard.ts"
     }
   },
   "scripts": {
