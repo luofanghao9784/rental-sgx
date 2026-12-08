@@ -41,8 +41,11 @@ export class PgAdvisoryLockAdapter<TTx extends PrismaLikeTransaction = PrismaLik
       const acquireLock = async (key: AdvisoryLockKey): Promise<void> => {
         const q = buildAdvisoryXactLockQuery(key), id = `${q.params[0]}\0${q.params[1]}`;
         if (held.has(id)) return;
-        if (typeof rawTx.$queryRawUnsafe === 'function') await rawTx.$queryRawUnsafe(q.sql, ...q.params);
-        else if (typeof rawTx.$executeRawUnsafe === 'function') await rawTx.$executeRawUnsafe(q.sql, ...q.params);
+        // Prisma 6 的 $queryRaw 无法反序列化 pg_advisory_xact_lock 的 void 返回列
+        // （P2010: Failed to deserialize column of type 'void'），因此优先走 $executeRaw；
+        // 与 auth.service.ts / external-auth.service.ts 中既有的锁写法保持一致。
+        if (typeof rawTx.$executeRawUnsafe === 'function') await rawTx.$executeRawUnsafe(q.sql, ...q.params);
+        else if (typeof rawTx.$queryRawUnsafe === 'function') await rawTx.$queryRawUnsafe(q.sql, ...q.params);
         else throw new Error('Transaction client must expose $queryRawUnsafe or $executeRawUnsafe');
         held.add(id);
       };
