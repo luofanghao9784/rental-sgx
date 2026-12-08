@@ -1,3 +1,4 @@
+import { compareMoney } from '@sgx/domain-rules/money';
 import { z } from 'zod';
 
 /** RQ-003 §6.1：金额/面积/单价 JSON 一律十进制字符串（禁止 JSON number）。 */
@@ -46,3 +47,37 @@ export const pricingRoomPreviewBodySchema = z
 
 export type PricingRoomQuery = z.infer<typeof pricingRoomQuerySchema>;
 export type PricingRoomPreviewBody = z.infer<typeof pricingRoomPreviewBodySchema>;
+
+/**
+ * PUT /projects/:projectId/pricing-rules 请求体（RQ-003 §4.2）：
+ * 缺省键 = 保留既有值；显式 null = 清空本层覆写恢复继承；字符串 = 设置本层覆写。
+ */
+export const pricingRuleUpdateBodySchema = z
+  .object({
+    scopeType: pricingScopeTierSchema,
+    scopeId: pricingIdSchema,
+    layoutScopeKey: pricingLayoutScopeKeySchema.optional(),
+    unitPriceMin: pricingMoneySchema.nullable().optional(),
+    unitPriceMax: pricingMoneySchema.nullable().optional(),
+    publicUnitPrice: pricingMoneySchema.nullable().optional(),
+    assessedRent: pricingMoneySchema.nullable().optional(),
+    refinedRentCapRatio: pricingRateSchema.nullable().optional(),
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数').nullable(),
+    reason: z.string().trim().min(1, '变更原因不能为空').max(500, '变更原因不能超过 500 字'),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const moneyFields = ['unitPriceMin', 'unitPriceMax', 'publicUnitPrice', 'assessedRent'] as const;
+    for (const field of moneyFields) {
+      const raw = value[field];
+      if (typeof raw === 'string' && compareMoney(raw, '0.00') <= 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: '定价规则金额必须为正数' });
+      }
+    }
+    const ratio = value.refinedRentCapRatio;
+    if (typeof ratio === 'string' && (compareMoney(ratio, '0.00') <= 0 || compareMoney(ratio, '1.0000') > 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['refinedRentCapRatio'], message: '精装上限比率必须大于 0 且不超过 1' });
+    }
+  });
+
+export type PricingRuleUpdateBody = z.infer<typeof pricingRuleUpdateBodySchema>;
