@@ -72,3 +72,12 @@ export function parseAuditListQuery(input: unknown): AuditLogListQuery {
   if (!result.success) invalidQuery(result.error);
   return result.data;
 }
+
+const auditDetailParamsSchema = z.object({ auditId: uuidSchema });
+
+/** 单条审计详情路径参数校验；非法 UUID 同样以 400 AUDIT_PAYLOAD_INVALID 拒绝。 */
+export function parseAuditDetailParams(input: unknown): string {
+  const result = auditDetailParamsSchema.safeParse(input ?? {});
+  if (!result.success) invalidQuery(result.error);
+  return result.data.auditId;
+}

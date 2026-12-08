@@ -104,6 +104,19 @@ export class AuditQueryService {
     return { total, items: rows.map(toAuditLogView) };
   }
 
+  async detail(actor: AuditQueryActor, auditId: string): Promise<AuditLogView> {
+    const row = await this.prisma.auditLog.findUnique({ where: { id: auditId } });
+    if (row === null) {
+      if (actor.projectScope.mode === 'ASSIGNED_PROJECTS') forbidden();
+      throw new DomainHttpException(404, 'AUDIT_NOT_FOUND', '审计日志不存在');
+    }
+    if (actor.projectScope.mode === 'ASSIGNED_PROJECTS') {
+      const projectId = row.projectId;
+      if (projectId === null || !actor.projectScope.projectIds.includes(projectId)) forbidden();
+    }
+    return toAuditLogView(row);
+  }
+
   private async buildWhere(actor: AuditQueryActor, query: AuditLogListQuery): Promise<Prisma.AuditLogWhereInput> {
     const assigned = actor.projectScope.mode === 'ASSIGNED_PROJECTS';
     const where: Prisma.AuditLogWhereInput = {};
