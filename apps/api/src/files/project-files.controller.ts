@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../auth/auth.constants';
 import { ProjectScopeGuard, ProjectScopeSource, RbacPermissionGuard, RequirePermission, SharedAuthRoute } from '../auth/rbac.guards';
+import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
@@ -25,6 +26,7 @@ export class ProjectFilesController {
   async upload(@Param('projectId') projectId: string, @Body() body: unknown, @Req() request: SharedRequest) {
     const actor = request.actor;
     if (!actor || actor.actorType !== 'INTERNAL_STAFF' || !actor.staffId) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权执行该操作');
+    extractIdempotencyKey(request.headers);
     return this.filesService.uploadFile({ staffId: actor.staffId, roles: actor.roles, projectId, body: UploadFileBodySchema.parse(body), headers: request.headers, requestId: resolveRequestId(request) });
   }
 }

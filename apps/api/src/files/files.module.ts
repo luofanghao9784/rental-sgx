@@ -23,10 +23,8 @@ export interface FilesModuleOptions {
   storagePort?: ObjectStoragePort;
   policyConfig?: FileStoragePolicyConfig;
   capabilitySwitches?: Partial<FileCapabilitySwitches>;
-  /** 测试注入审计写入器失败桩用；生产不传，使用 AuditModule 的同事务实现。 */
   auditWriter?: AuditLogWriter;
 }
-
 @Module({})
 export class FilesModule {
   static forRoot(options: FilesModuleOptions = {}): DynamicModule {

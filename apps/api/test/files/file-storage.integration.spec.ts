@@ -26,7 +26,6 @@ const TEST_DB_URL = withSchema(BASE_DB_URL);
 const MIGRATOR_DB_URL = withSchema(MIGRATOR_BASE_URL);
 const clock = createFixedClock('2026-12-08');
 const storage = new InMemoryObjectStorage();
-// TBD-FILE-03：大小上限由配置注入；测试注入 64 字节小上限，避免大载荷。
 const TEST_POLICY = {
   ...FILES_DEFAULT_POLICY_CONFIG,
   rules: Object.fromEntries(FILE_BIZ_TYPES.map((bizType) => [bizType, { ...FILES_DEFAULT_POLICY_CONFIG.rules[bizType], maxSizeBytes: 64 }])),
@@ -93,7 +92,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   clock.reset();
-  await prisma.auditLog.deleteMany();
+  await migrator.$executeRawUnsafe(`TRUNCATE TABLE "${SCHEMA_NAME}"."audit_logs"`);
   await prisma.fileAsset.deleteMany();
   await prisma.externalSubjectAccount.deleteMany({ where: { username: { startsWith: '测试-勿用-' } } });
   await prisma.staffAccount.deleteMany({ where: { username: { startsWith: '测试-勿用-' } } });
@@ -165,7 +164,7 @@ describe('文件上传（真 PG 集成，P-02 AC-01/AC-06）', () => {
   });
 
   it('审计写入失败时上传事务回滚并返回 500 AUDIT_WRITE_FAILED，不返回元数据', async () => {
-    await prisma.$executeRawUnsafe('ALTER TABLE "audit_logs" RENAME TO "audit_logs_off"');
+    await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs" RENAME TO "audit_logs_off"`);
     try {
       const res = await req('POST', projectFilesUrl(projectAId), { token: leasingToken, headers: idemKey('audit-fail'), body: uploadBody() });
       expect(res.status).toBe(500);
@@ -173,7 +172,7 @@ describe('文件上传（真 PG 集成，P-02 AC-01/AC-06）', () => {
       expect(res.body.data).toBeUndefined();
       expect(await prisma.fileAsset.count()).toBe(0);
     } finally {
-      await prisma.$executeRawUnsafe('ALTER TABLE "audit_logs_off" RENAME TO "audit_logs"');
+      await migrator.$executeRawUnsafe(`ALTER TABLE "${SCHEMA_NAME}"."audit_logs_off" RENAME TO "audit_logs"`);
     }
   });
 });

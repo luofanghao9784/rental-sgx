@@ -1,20 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { FileAsset } from '@prisma/client';
+import type { FileAsset, Prisma } from '@prisma/client';
 import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { AuditLogWriter, type AuditEventInput } from '../audit/audit-log.writer';
 import { decryptPii, encryptPii } from '../auth/auth-crypto';
-import { extractIdempotencyKey, type HeaderContainer } from '../common/concurrency';
+import { PG_ADVISORY_XACT_LOCK_SQL, extractIdempotencyKey, type HeaderContainer } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { computeRetentionExpiresAt, validateFileUpload, type ValidatedFileUpload } from '../file-storage/file-policy';
 import type { FileStoragePolicyConfig, ObjectStoragePort } from '../file-storage/ports';
 import { FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG } from './files.constants';
 import type { FileAssetMetadata, UploadFileBody } from './files.schemas';
-
 const SHANGHAI_OFFSET_MS = 8 * 3_600_000;
 const INTERNAL_ACTOR_TYPE = 'INTERNAL_STAFF';
-
 export interface UploadFileContext {
   readonly staffId: string;
   readonly roles: readonly string[];
@@ -23,8 +21,6 @@ export interface UploadFileContext {
   readonly headers: HeaderContainer;
   readonly requestId: string;
 }
-
-/** 文件上传服务（P-02 §4.2/§6.2）：魔数校验 + 强幂等 + 同事务 file:upload 审计。 */
 @Injectable()
 export class FilesService {
   constructor(
@@ -54,7 +50,7 @@ export class FilesService {
     await this.storage.putObject({ objectKey, body: buffer, contentType: validated.mimeType, sha256: validated.sha256 });
     const actorName = await this.resolveActorName(ctx.staffId);
     try {
-      const created = await this.prisma.$transaction(async (tx) => {
+      const created = await this.withAdvisoryLock('file_asset', fileId, async (tx) => {
         const file = await tx.fileAsset.create({
           data: {
             id: fileId,
@@ -92,6 +88,13 @@ export class FilesService {
       }
       throw error;
     }
+  }
+
+  private withAdvisoryLock<T>(namespace: string, resourceId: string, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, namespace, resourceId);
+      return work(tx);
+    });
   }
 
   private buildUploadAuditEvent(ctx: UploadFileContext, validated: ValidatedFileUpload, fileId: string, roomId: string | null, actorName: string, idempotencyKey: string): AuditEventInput {
