@@ -158,7 +158,8 @@ describe('RQ-005 租客材料/审核/盲索引增量迁移真 PG 约束（§5.1 
     );
     const columns = new Map(rows.map((row) => [row.table_name + '.' + row.column_name, row]));
     expect(columns.get('tenants.id')).toMatchObject({ data_type: 'uuid', is_nullable: 'NO' });
-    expect(columns.get('tenants.birth_date')).toMatchObject({ data_type: 'date', is_nullable: 'YES' });
+    expect(columns.get('tenants.birth_date')).toMatchObject({ data_type: 'date', is_nullable: 'NO' });
+    expect(columns.get('tenants.expected_move_in_date')).toMatchObject({ data_type: 'date', is_nullable: 'YES' });
     expect(columns.get('tenants.stage')?.udt_name).toBe('TenantQualificationStage');
     expect(columns.get('tenants.marital_status')?.udt_name).toBe('MaritalStatus');
     expect(columns.get('tenant_materials.file_id')).toMatchObject({ data_type: 'uuid', is_nullable: 'NO' });
