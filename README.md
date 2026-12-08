@@ -100,27 +100,35 @@ pnpm db:down
 
 ## 腾讯云 CloudBase 在线预览与测试部署
 
-推荐使用 **腾讯云 CloudBase 云托管（CloudRun）** 部署在线预览与测试环境，根目录的 [Dockerfile](Dockerfile)、[.dockerignore](.dockerignore) 与 [cloudbaserc.json](cloudbaserc.json) 已按 Monorepo Next.js 15 `standalone` 模式配置就绪，完整支持动态路由、SSR 与 `/api/*` 服务端转发（`apps/web/vercel.json` 仅作备选配置保留）。
+腾讯云 CloudBase 云托管（服务 `rental-sgx-web`）为本项目**唯一官方测试环境**，根目录的 [Dockerfile](Dockerfile)、[.dockerignore](.dockerignore) 与 [cloudbaserc.json](cloudbaserc.json) 已按 Monorepo Next.js 15 `standalone` 模式配置就绪，完整支持动态路由、SSR 与 `/api/*` 服务端转发（`apps/web/vercel.json` 仅作备选配置保留）。
 
-- **CLI 一键部署**：
+- **控制台 Git 自动部署（推荐，合并即上线）**：在 CloudBase 云托管控制台 `rental-sgx-web` 服务部署配置中关联 GitHub 仓库 `luofanghao9784/rental-sgx`（分支 `main`、构建目录 `.`、Dockerfile 路径 `Dockerfile`、端口 `3000`），并勾选「开启自动部署」。
+- **CLI 纯净包部署（备选）**：禁止直接上传含 `.next` / `node_modules` / `dist` 的本地工作区，务必先用 `git archive` 导出纯净源码包再部署：
   ```bash
   npx -y @cloudbase/cli login
-  npx -y @cloudbase/cli cloudrun deploy -e <TCB_ENV_ID> -s rental-sgx-web --port 3000 --open-access-types PUBLIC --force --yes --wait
+  git archive --format=tar HEAD | tar -x -C /tmp/sgx-cloudbase-src
+  npx -y @cloudbase/cli cloudrun deploy -e <TCB_ENV_ID> -s rental-sgx-web --source /tmp/sgx-cloudbase-src --port 3000 --open-access-types PUBLIC --force --wait
+  rm -rf /tmp/sgx-cloudbase-src
   ```
-- **控制台 Git 自动部署**：在 CloudBase 云托管选择「通过 Git 仓库部署」，绑定 `luofanghao9784/rental-sgx` 的 `main` 分支、端口填 `3000`，根目录 `Dockerfile` 会自动识别，每次合并 `main` 自动构建发布。
+- **部署后冒烟校验（强制）**：每次合并 `main` 并发布到测试环境后，执行冒烟脚本验证路由与防收录头：
+  ```bash
+  pnpm smoke:staging -- --url https://<你的测试环境域名>
+  # 或 STAGING_URL=https://<你的测试环境域名> pnpm smoke:staging
+  ```
 - **环境变量**：
   - **原型预览阶段**：无需配置（默认开启原型模式，全部使用带「测试-勿用」前缀的假数据）。
   - **M1 接入真实后端后**：构建期传入 `NEXT_PUBLIC_PROTOTYPE_MODE=false` 与 `API_INTERNAL_URL=https://<后端内网或域名>`（`apps/web/next.config.ts` 会将 `/api/*` 自动代理转发至后端）。
-- **安全约束**：已通过 [apps/web/next.config.ts](apps/web/next.config.ts) 对全路由返回 `X-Robots-Tag: noindex, nofollow` 禁止搜索引擎收录；严禁在测试环境录入真实个人数据或提交任何 CloudBase 凭证文件（如 `auth.json`）。
+- **安全约束**：已通过 [apps/web/next.config.ts](apps/web/next.config.ts) 对全路由返回 `X-Robots-Tag: noindex, nofollow` 禁止搜索引擎收录；严禁在测试环境录入真实个人数据或提交任何 CloudBase 环境 ID、凭证文件（如 `auth.json`）。
 
 ## 检查命令
 
 ```bash
 pnpm lint          # eslint --max-warnings 0
 pnpm typecheck     # 各包 tsc --noEmit
-pnpm test          # domain-rules + web + api 单测
+pnpm test          # domain-rules + web + api + deploy 脚本单测
 pnpm test:guards   # 守卫与测试完整性脚本的自测
 pnpm guards        # 本地跑一遍守卫（需要可比较的 base）
+pnpm smoke:staging # 对测试环境执行部署后冒烟校验（需 --url 或 STAGING_URL）
 pnpm build         # domain-rules + api + web 构建
 ```
 
