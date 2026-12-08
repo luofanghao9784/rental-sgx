@@ -394,6 +394,7 @@ model Project {
   checkoutTriggerRecords CheckoutTriggerRecord[]
   contractParamConfigs    ContractParameterConfig[]
   contracts               Contract[]
+  bills                   Bill[]
 
   @@map("projects")
 }
@@ -448,6 +449,7 @@ model Room {
   roomEarnestDeposits RoomEarnestDeposit[]
   moveInHandovers     MoveInHandover[]
   contracts           Contract[]
+  bills               Bill[]
 
   @@unique([projectId, roomNumber])
   @@unique([buildingId, floor, unitNo])
@@ -858,6 +860,7 @@ model Tenant {
   reviewRecords   TenantReviewRecord[]
   earnestDeposits RoomEarnestDeposit[]
   contracts       Contract[]
+  bills           Bill[]
 
   @@index([projectId, stage])
   @@index([householdId])
@@ -1252,6 +1255,7 @@ model Contract {
   housingFilingLogs ContractHousingFilingLog[]
   policeFilingLogs  ContractPoliceFilingLog[]
   lifecycleLogs     ContractLifecycleLog[]
+  bills             Bill[]
 
   @@index([projectId, status, housingFilingStatus])
   @@index([roomId, status])
@@ -1322,4 +1326,79 @@ model ContractLifecycleLog {
 
   @@unique([contractId, idempotencyKey])
   @@map("contract_lifecycle_logs")
+}
+
+enum BillKind {
+  RENT
+  DEPOSIT
+  OTHER
+}
+
+enum BillStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  OVERDUE
+}
+
+enum BillLineKind {
+  RENT
+  DEPOSIT
+  LATE_FEE
+  PARKING_FEE
+  OTHER
+}
+
+model Bill {
+  id               String     @id @default(uuid()) @db.Uuid
+  billNo           String     @unique @map("bill_no")
+  projectId        String     @map("project_id") @db.Uuid
+  contractId       String     @map("contract_id") @db.Uuid
+  roomId           String     @map("room_id") @db.Uuid
+  tenantRefId      String     @map("tenant_ref_id") @db.Uuid
+  billKind         BillKind   @map("bill_kind")
+  periodNo         Int        @map("period_no")
+  periodStart      DateTime   @map("period_start") @db.Date
+  periodEnd        DateTime   @map("period_end") @db.Date
+  dueDate          DateTime   @map("due_date") @db.Date
+  monthlyRent      Decimal    @map("monthly_rent") @db.Decimal(14, 2)
+  receivableAmount Decimal    @map("receivable_amount") @db.Decimal(14, 2)
+  receivedAmount   Decimal    @default(0.00) @map("received_amount") @db.Decimal(14, 2)
+  waivedAmount     Decimal    @default(0.00) @map("waived_amount") @db.Decimal(14, 2)
+  status           BillStatus @map("status")
+  invoiceRequired  Boolean    @default(false) @map("invoice_required")
+  invoiceType      String?    @map("invoice_type")
+  invoiceIssued    Boolean    @default(false) @map("invoice_issued")
+  invoiceRecordId  String?    @map("invoice_record_id") @db.Uuid
+  terminated       Boolean    @default(false) @map("terminated")
+  terminatedAt     DateTime?  @map("terminated_at") @db.Date
+  version          Int        @default(0)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  contract  Contract   @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  room      Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant    Tenant     @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+  billLines BillLine[]
+
+  @@unique([contractId, billKind, periodNo])
+  @@index([projectId, status, dueDate])
+  @@map("bills")
+}
+
+model BillLine {
+  id             String       @id @default(uuid()) @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  billId         String       @map("bill_id") @db.Uuid
+  lineKind       BillLineKind @map("line_kind")
+  label          String
+  amount         Decimal      @map("amount") @db.Decimal(14, 2)
+  accruedForDate DateTime?    @map("accrued_for_date") @db.Date
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId, lineKind])
+  @@map("bill_lines")
 }
