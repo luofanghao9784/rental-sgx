@@ -119,8 +119,19 @@ export const TBD_CONTRACT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = 
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
+/** P-03 §6.3 审计日志操作码待签字扩展层（TBD-AUDIT-03 拍板前 fail-closed PENDING，与既有扩展层分表维护，保持 EVALUATED 长度断言不变）。 */
+export const TBD_AUDIT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('audit:read', '#52', [PENDING, PENDING, PENDING, PENDING]),
+  row('audit:read_global', '#52', [PENDING, PENDING, PENDING, PENDING], false),
+  row('audit:export', '#52', [PENDING, PENDING, PENDING, PENDING]),
+  row('audit:verify', '#52', [PENDING, PENDING, PENDING, PENDING], false),
+];
+
 /** 运行时实际参与判定的矩阵：EVALUATED + P-02 file:* 待签字扩展层（Guard 与业务服务统一读取此常量）。 */
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
+
+/** 审计守卫专用运行时矩阵：既有 RUNTIME + P-03 audit:* 扩展层；不改变 RUNTIME_PERMISSION_MATRIX 长度与既有断言。 */
+export const AUDIT_RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...RUNTIME_PERMISSION_MATRIX, ...TBD_AUDIT_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
 /**
@@ -139,6 +150,7 @@ const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   ...TBD_CHECKOUT_PERMISSION_MATRIX,
   ...TBD_CONTRACT_PERMISSION_MATRIX,
   ...TBD_BILLING_PERMISSION_MATRIX,
+  ...TBD_AUDIT_PERMISSION_MATRIX,
 ];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
@@ -155,8 +167,9 @@ export function evaluatePermission(
   operationCode: string,
   roles: readonly InternalRoleCode[],
   strategy: RoleDecisionMergeStrategy = FAIL_CLOSED_MULTI_ROLE_STRATEGY,
+  matrix: readonly PermissionMatrixEntry[] = LOOKUP_PERMISSION_MATRIX,
 ): MatrixDecision {
-  const entry = getMatrixEntry(operationCode);
+  const entry = matrix.find((candidate) => candidate.operationCode === operationCode);
   if (!entry || roles.length === 0) return PENDING;
   return strategy.merge(roles.map((role) => entry.decisions[role]));
 }
