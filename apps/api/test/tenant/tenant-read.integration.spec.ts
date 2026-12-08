@@ -6,9 +6,9 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
 import { createFixedClock } from '@sgx/domain-rules/clock';
-import { maskName } from '@sgx/domain-rules/masking';
+import { maskIdCard, maskName, maskPhone } from '@sgx/domain-rules/masking';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { encryptPii, hashPassword } from '../../src/auth/auth-crypto';
+import { blindIndexPii, encryptPii, hashPassword } from '../../src/auth/auth-crypto';
 import { AuthModule } from '../../src/auth/auth.module';
 import { GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from '../../src/common/http-envelope';
 import { PrismaService } from '../../src/common/prisma.service';
@@ -65,8 +65,8 @@ let householdCoverFileId = '';
 let initialReviewOpinion = '';
 let tenantCrossProjectId = '';
 
-async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown }) {
-  const headers: Record<string, string> = {};
+async function req(method: 'GET' | 'POST', url: string, opts?: { token?: string; body?: unknown; headers?: Record<string, string> }) {
+  const headers: Record<string, string> = { ...opts?.headers };
   if (opts?.token) headers.authorization = 'Bearer ' + opts.token;
   if (opts?.body !== undefined) headers['content-type'] = 'application/json';
   const res = await app.getHttpAdapter().getInstance().inject({ method, url, headers, payload: opts?.body === undefined ? undefined : JSON.stringify(opts.body) });
@@ -293,3 +293,143 @@ describe('租客详情 API（真 PG 集成）', () => {
     expect((crossRead.body.data as DetailItem).projectId).toBe(projectBId);
   });
 });
+
+const MATERIAL_TYPES = ['ID_CARD_FRONT', 'ID_CARD_BACK', 'HOUSEHOLD_COVER', 'HOUSEHOLD_SELF', 'EMPLOYMENT_CERT', 'UNMARRIED_COMMITMENT'] as const;
+const MATERIAL_BIZ_TYPE: Record<(typeof MATERIAL_TYPES)[number], 'TENANT_ID_ORIGINAL' | 'TENANT_QUALIFICATION_DOC'> = {
+  ID_CARD_FRONT: 'TENANT_ID_ORIGINAL', ID_CARD_BACK: 'TENANT_ID_ORIGINAL', HOUSEHOLD_COVER: 'TENANT_QUALIFICATION_DOC',
+  HOUSEHOLD_SELF: 'TENANT_QUALIFICATION_DOC', EMPLOYMENT_CERT: 'TENANT_QUALIFICATION_DOC', UNMARRIED_COMMITMENT: 'TENANT_QUALIFICATION_DOC',
+};
+
+async function createFileAsset(projectId: string, bizType: 'TENANT_ID_ORIGINAL' | 'TENANT_QUALIFICATION_DOC') {
+  return prisma.fileAsset.create({
+    data: {
+      projectId, bizType, sensitivity: 'GENERAL_ATTACHMENT', originalFilenameCipher: encryptPii('测试-勿用-材料原件'), safeDisplayName: '测试-勿用-' + bizType + '.pdf',
+      storageProvider: 'IN_MEMORY', objectKey: '测试-勿用/objects/' + randomUUID(), mimeType: 'application/pdf', extension: 'pdf', sizeBytes: BigInt(5),
+      sha256: 'a'.repeat(64), encryptionMode: 'SSE_S3', scanStatus: 'CLEAN', lifecycleStatus: 'ACTIVE',
+      uploadedByActorType: 'INTERNAL_STAFF', uploadedByActorId: '测试-勿用-uploader', idempotencyKey: '测试-勿用-idem-' + randomUUID(),
+    },
+  });
+}
+
+async function createMaterialFiles(projectId: string) {
+  const files: Record<string, string> = {};
+  for (const materialType of MATERIAL_TYPES) files[materialType] = (await createFileAsset(projectId, MATERIAL_BIZ_TYPE[materialType])).id;
+  return files;
+}
+
+const materialInput = (files: Record<string, string>) => MATERIAL_TYPES.map((materialType) => ({ materialType, fileId: files[materialType] as string, sealVerified: true }));
+
+function registrationBody(materials: Array<{ materialType: string; fileId: string; sealVerified: boolean }>, overrides: Record<string, unknown> = {}) {
+  return {
+    archiveLabel: '测试-勿用-新租客', name: '测试-勿用-赵六', idCard: '110101198801011234', phone: '13800138008', gender: '男',
+    birthDate: '1988-01-01', maritalStatus: 'UNMARRIED', workCity: '贵阳', ownsHighTechZoneProperty: false, householdKey: '110101196201011234',
+    emergencyContact: { name: '测试-勿用-紧急联系人', phone: '13900139008', relation: '配偶' },
+    materials, cohabitants: [], ...overrides,
+  };
+}
+const writeHeaders = () => ({ 'idempotency-key': '测试-勿用-idem-key-' + randomUUID() });
+const registerUrl = (projectId: string) => '/api/v1/projects/' + projectId + '/tenants';
+
+describe('租客登记写接口（真 PG 集成）', () => {
+  it('创建租客返回脱敏详情并落库家庭、证件占位、材料独占绑定与审计', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const files = await createMaterialFiles(projectAId);
+    const res = await req('POST', registerUrl(projectAId), { token, body: registrationBody(materialInput(files), { cohabitants: [{ name: '测试-勿用-同住人', idCard: '110101201001011234', phone: '13700137008', relation: '子女' }] }), headers: writeHeaders() });
+    expect(res.status).toBe(201);
+    const detail = res.body.data as DetailItem;
+    expect(detail).toMatchObject({
+      projectId: projectAId, archiveLabel: '测试-勿用-新租客', stage: 'PENDING_INITIAL', version: 0,
+      masked: { name: maskName('测试-勿用-赵六'), idCard: maskIdCard('110101198801011234'), phone: maskPhone('13800138008') },
+      emergencyContactMasked: { name: maskName('测试-勿用-紧急联系人'), phone: maskPhone('13900139008'), relation: '配偶' },
+      birthDate: '1988-01-01', maritalStatus: 'UNMARRIED', workCity: '贵阳', ownsHighTechZoneProperty: false,
+      householdOccupancy: { hasActiveLease: false, activeContractIds: [] },
+    });
+    expect([...detail.materials].sort((a, b) => a.materialType.localeCompare(b.materialType))).toEqual(
+      [...MATERIAL_TYPES].sort().map((materialType) => ({ materialType, fileId: files[materialType], fileBizType: MATERIAL_BIZ_TYPE[materialType], sealVerified: true })),
+    );
+    expect(detail.cohabitants).toHaveLength(1);
+    expect(detail.cohabitants[0]?.masked).toEqual({ name: maskName('测试-勿用-同住人'), idCard: maskIdCard('110101201001011234'), phone: maskPhone('13700137008') });
+    const tenantRow = await prisma.tenant.findFirst({ where: { projectId: projectAId, archiveLabel: '测试-勿用-新租客' } });
+    expect(tenantRow?.id).toBe(detail.id);
+    expect(await prisma.identityCardRegistry.count({ where: { projectId: projectAId, tenantRefId: detail.id } })).toBe(2);
+    expect(await prisma.fileAsset.count({ where: { id: { in: Object.values(files) }, bizRefId: detail.id } })).toBe(6);
+    const audit = await prisma.auditLog.findFirst({ where: { actionCode: 'tenant:register', resourceId: detail.id } });
+    expect(audit?.projectId).toBe(projectAId);
+    expect(audit?.amountBefore).toBeNull();
+    expect(audit?.afterSnapshot).toEqual({
+      tenantId: detail.id, householdId: tenantRow?.householdId, archiveLabel: '测试-勿用-新租客', stage: 'PENDING_INITIAL',
+      masked: { name: maskName('测试-勿用-赵六'), idCard: maskIdCard('110101198801011234'), phone: maskPhone('13800138008') },
+      materialTypes: [...MATERIAL_TYPES], cohabitantCount: 1,
+    });
+  });
+
+  it('幂等键重放返回同一租客且仅落库一次，同键异载荷与非法幂等键分别返回 409/400', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const body = registrationBody(materialInput(await createMaterialFiles(projectAId)));
+    const headers = writeHeaders();
+    const first = await req('POST', registerUrl(projectAId), { token, body, headers });
+    expect(first.status).toBe(201);
+    const replay = await req('POST', registerUrl(projectAId), { token, body, headers });
+    expect(replay.status).toBe(201);
+    expect((replay.body.data as DetailItem).id).toBe((first.body.data as DetailItem).id);
+    expect(await prisma.tenant.count({ where: { projectId: projectAId, archiveLabel: '测试-勿用-新租客' } })).toBe(1);
+    const conflict = await req('POST', registerUrl(projectAId), { token, body: registrationBody(materialInput(await createMaterialFiles(projectAId)), { archiveLabel: '测试-勿用-新租客2' }), headers });
+    expect(conflict.status).toBe(409);
+    expect(conflict.body.error?.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    const missing = await req('POST', registerUrl(projectAId), { token, body });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error?.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+    const shortKey = await req('POST', registerUrl(projectAId), { token, body, headers: { 'idempotency-key': 'short' } });
+    expect(shortKey.status).toBe(400);
+    expect(shortKey.body.error?.code).toBe('IDEMPOTENCY_KEY_TOO_SHORT');
+  });
+
+  it('缺权限角色与跨项目分别 403 且同构，未认证 401，非法请求体 400', async () => {
+    const leasing = await createAndLogin(['LEASING'], [projectAId]);
+    const finance = await createAndLogin(['FINANCE'], [projectAId]);
+    const body = registrationBody(materialInput(await createMaterialFiles(projectAId)));
+    const cross = await req('POST', registerUrl(projectBId), { token: leasing, body, headers: writeHeaders() });
+    const missing = await req('POST', registerUrl(OUT_OF_SCOPE_PROJECT_ID), { token: leasing, body, headers: writeHeaders() });
+    expect(cross.status).toBe(403);
+    expect(missing.status).toBe(403);
+    expect(cross.body.error).toEqual(missing.body.error);
+    const denied = await req('POST', registerUrl(projectAId), { token: finance, body, headers: writeHeaders() });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error?.code).toBe('AUTH_FORBIDDEN');
+    const unauthorized = await req('POST', registerUrl(projectAId), { body, headers: writeHeaders() });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body.data).toBeUndefined();
+    const unknown = await req('POST', registerUrl(projectAId), { token: leasing, body: { ...body, vacantDays: 3 }, headers: writeHeaders() });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error?.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('跨项目证件号与同户在办申请分别返回 409 且不泄露对端信息', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const body = registrationBody(materialInput(await createMaterialFiles(projectAId)));
+    await prisma.identityCardRegistry.create({ data: { projectId: projectBId, idCardBlindIndex: blindIndexPii('110101198801011234'), holderType: 'TENANT', holderId: randomUUID(), tenantRefId: tenantCrossProjectId } });
+    const duplicated = await req('POST', registerUrl(projectAId), { token, body, headers: writeHeaders() });
+    expect(duplicated.status).toBe(409);
+    expect(duplicated.body.error?.code).toBe('TENANT_ID_DUPLICATED');
+    expect(duplicated.body.error).toEqual({ code: 'TENANT_ID_DUPLICATED', message: '证件号已登记，禁止重复登记' });
+    const household = await prisma.tenantHousehold.create({ data: { projectId: projectAId, householdKeyCipher: encryptPii('测试-勿用-户主证件'), householdBlindIndex: blindIndexPii('110101196201011234') } });
+    await createTenant({ projectId: projectAId, householdId: household.id, label: '测试-勿用-在办租客', stage: 'PENDING_FINAL', index: 20 });
+    const occupied = await req('POST', registerUrl(projectAId), { token, body, headers: writeHeaders() });
+    expect(occupied.status).toBe(409);
+    expect(occupied.body.error?.code).toBe('HOUSEHOLD_ALREADY_HAS_ROOM');
+  });
+
+  it('材料类型不符与脱敏占位写入分别返回 400 文件类型/脱敏写入错误码', async () => {
+    const token = await createAndLogin(['LEASING'], [projectAId]);
+    const files = await createMaterialFiles(projectAId);
+    const wrongFile = await createFileAsset(projectAId, 'TENANT_QUALIFICATION_DOC');
+    const wrongBody = registrationBody(materialInput(files).map((material) => (material.materialType === 'ID_CARD_FRONT' ? { ...material, fileId: wrongFile.id } : material)));
+    const wrong = await req('POST', registerUrl(projectAId), { token, body: wrongBody, headers: writeHeaders() });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.error?.code).toBe('FILE_TYPE_NOT_ALLOWED');
+    const masked = await req('POST', registerUrl(projectAId), { token, body: registrationBody(materialInput(files), { name: '测******' }), headers: writeHeaders() });
+    expect(masked.status).toBe(400);
+    expect(masked.body.error?.code).toBe('MASKED_VALUE_WRITE_FORBIDDEN');
+  });
+});
+

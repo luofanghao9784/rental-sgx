@@ -4,29 +4,34 @@ import { PII_CRYPTO_PORT, type PiiCryptoPort } from '@sgx/domain-rules/masking-g
 import { AuditLogWriter } from '../audit/audit-log.writer';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { AuthPiiCryptoAdapter } from '../auth/staff-pii-crypto';
+import { InMemoryIdempotencyStore, type IdempotencyStorePort } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { TenantDetailService } from './tenant-detail.service';
 import { TenantReadController } from './tenant-read.controller';
 import { TenantReadService } from './tenant-read.service';
+import { TenantWriteController } from './tenant-write.controller';
+import { TENANT_IDEMPOTENCY_STORE, TenantWriteService } from './tenant-write.service';
 
-export interface TenantModuleOptions { clock?: ClockPort; piiCrypto?: PiiCryptoPort }
+export interface TenantModuleOptions { clock?: ClockPort; piiCrypto?: PiiCryptoPort; idempotencyStore?: IdempotencyStorePort }
 
 @Module({})
 export class TenantModule {
   static forRoot(options: TenantModuleOptions = {}): DynamicModule {
     return {
       module: TenantModule,
-      controllers: [TenantReadController],
+      controllers: [TenantReadController, TenantWriteController],
       providers: [
         PrismaService,
         InternalAuthGuard,
         TenantReadService,
         TenantDetailService,
+        TenantWriteService,
         AuditLogWriter,
         FileAssetBindingService,
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
         { provide: PII_CRYPTO_PORT, useValue: options.piiCrypto ?? new AuthPiiCryptoAdapter() },
+        { provide: TENANT_IDEMPOTENCY_STORE, useValue: options.idempotencyStore ?? new InMemoryIdempotencyStore() },
       ],
     };
   }
