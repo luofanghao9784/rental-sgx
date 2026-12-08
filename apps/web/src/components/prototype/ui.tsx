@@ -27,7 +27,7 @@ export function StatusPill({
   return (
     <span
       data-testid={testId}
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border px-2 py-0.5 text-[11.5px] font-medium leading-[18px] ${TONE_CLASS[tone]}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-[4px] border px-2 py-0.5 text-[12px] font-medium leading-[18px] ${TONE_CLASS[tone]}`}
     >
       {children}
     </span>
@@ -40,7 +40,7 @@ export function PendingBadge({ label = '待采集', plain = false }: { label?: s
     return (
       <span
         data-testid="pending-badge"
-        className="inline-flex items-center gap-1 whitespace-nowrap text-[11.5px] font-medium text-mw-warningInk"
+        className="inline-flex items-center gap-1 whitespace-nowrap text-[12px] font-medium text-mw-warningInk"
       >
         <AlertTriangle className="h-3 w-3" />
         {label}
@@ -90,14 +90,14 @@ export function PageHeader({
     <div className="mw-page-header mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="flex items-center gap-2.5 text-[20px] font-semibold leading-7 tracking-tight text-mw-ink">
+          <h1 className="flex items-center gap-2.5 text-[22px] font-semibold leading-7 tracking-tight text-mw-ink">
             <span className="mw-page-title-accent" aria-hidden="true" />
             {title}
           </h1>
           {badges}
         </div>
         {subtitle ? (
-          <p className="mt-1.5 max-w-[880px] text-[12.5px] leading-5 text-mw-ink2">{subtitle}</p>
+          <p className="mt-1.5 max-w-[880px] text-[13px] leading-5 text-mw-ink2">{subtitle}</p>
         ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -123,7 +123,7 @@ export function SectionCard({
       {title || extra ? (
         <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
           {title ? (
-            <h2 className="text-[14px] font-semibold leading-5 tracking-tight text-mw-ink">{title}</h2>
+            <h2 className="text-[14.5px] font-semibold leading-5 tracking-tight text-mw-ink">{title}</h2>
           ) : (
             <span />
           )}
@@ -148,8 +148,8 @@ export function Field({
 }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-[11.5px] leading-4 text-mw-ink3">{label}</span>
-      <span className="flex flex-wrap items-center gap-1.5 text-[13px] leading-5 text-mw-ink">
+      <span className="text-[12px] leading-4 text-mw-ink3">{label}</span>
+      <span className="flex flex-wrap items-center gap-1.5 text-[13.5px] leading-5 text-mw-ink">
         {children}
         {pending ? <PendingBadge label={pendingLabel} /> : null}
       </span>
@@ -181,14 +181,14 @@ export function StatCard({
           {icon}
         </span>
       ) : null}
-      <span className="flex items-center gap-1.5 pr-8 text-[12px] leading-4 text-mw-ink3">
+      <span className="flex items-center gap-1.5 pr-8 text-[12.5px] leading-4 text-mw-ink3">
         {label}
         {pending ? <PendingBadge /> : null}
       </span>
-      <span className="tabular-nums text-[22px] font-semibold leading-7 tracking-tight text-mw-ink">
+      <span className="tabular-nums text-[24px] font-semibold leading-7 tracking-tight text-mw-ink">
         {value}
       </span>
-      {hint ? <span className="text-[11.5px] leading-4 text-mw-ink3">{hint}</span> : null}
+      {hint ? <span className="text-[12px] leading-4 text-mw-ink3">{hint}</span> : null}
     </div>
   );
 }
@@ -207,8 +207,8 @@ export function EmptyState({
       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-mw-surfaceMuted text-mw-ink3">
         <Info className="h-4 w-4" />
       </span>
-      <p className="text-[13.5px] font-medium text-mw-ink">{title}</p>
-      {description ? <p className="max-w-md text-[12px] leading-5 text-mw-ink2">{description}</p> : null}
+      <p className="text-[14px] font-medium text-mw-ink">{title}</p>
+      {description ? <p className="max-w-md text-[12.5px] leading-5 text-mw-ink2">{description}</p> : null}
       {action}
     </div>
   );
@@ -223,7 +223,7 @@ export function NoticeBar() {
   return (
     <div
       data-testid="prototype-notice"
-      className={`mb-4 flex items-center gap-2.5 rounded-mw-md border px-3.5 py-2.5 text-[12.5px] leading-5 ${TONE_CLASS[tone]}`}
+      className={`mb-4 flex items-center gap-2.5 rounded-mw-md border px-3.5 py-2.5 text-[13px] leading-5 ${TONE_CLASS[tone]}`}
     >
       <Icon className="h-4 w-4 shrink-0" />
       <span>{notice.text}</span>
@@ -258,7 +258,7 @@ export function TabsNav({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(item.key)}
-            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[12.5px] transition-colors ${
+            className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] transition-colors ${
               active
                 ? 'border-mw-cobalt font-semibold text-mw-selectedText'
                 : 'border-transparent text-mw-ink2 hover:text-mw-ink'
@@ -267,7 +267,7 @@ export function TabsNav({
             {item.label}
             {typeof item.count === 'number' ? (
               <span
-                className={`rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums ${
+                className={`rounded-full px-1.5 text-[11.5px] font-semibold tabular-nums ${
                   active ? 'bg-mw-selectedBg text-mw-selectedText' : 'bg-mw-surfaceMuted text-mw-ink3'
                 }`}
               >
@@ -284,7 +284,7 @@ export function TabsNav({
 /** 房态色块 + 文字 + 图例三冗余里的图例部分。 */
 export function Legend({ items }: { items: Array<{ color: string; label: string }> }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-mw-ink2">
+    <div className="flex flex-wrap items-center gap-3 text-[12px] text-mw-ink2">
       {items.map((item) => (
         <span key={item.label} className="flex items-center gap-1.5">
           <span className={`mw-legend-dot ${item.color}`} />

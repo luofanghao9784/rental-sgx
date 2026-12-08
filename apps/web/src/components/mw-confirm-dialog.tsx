@@ -71,13 +71,13 @@ export function MwConfirmDialog({
             <AlertTriangle className="h-4 w-4" />
           </div>
           <div className="space-y-1">
-            <h3 className="text-[16px] font-semibold text-mw-ink">{title}</h3>
-            <p className="text-[13px] leading-6 text-mw-ink2">{description}</p>
+            <h3 className="text-[17px] font-semibold text-mw-ink">{title}</h3>
+            <p className="text-[13.5px] leading-6 text-mw-ink2">{description}</p>
           </div>
         </div>
 
         {error && (
-          <div className="rounded-[6px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12px] text-mw-dangerInk">
+          <div className="rounded-[6px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12.5px] text-mw-dangerInk">
             {error}
           </div>
         )}

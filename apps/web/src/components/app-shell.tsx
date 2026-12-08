@@ -226,8 +226,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
             <span className="mw-brand-mark" aria-hidden="true" />
             <span className="flex min-w-0 flex-col leading-none">
-              <span className="truncate text-[15px] font-semibold tracking-tight text-mw-ink">时光序保租房</span>
-              <span className="mt-0.5 hidden text-[10.5px] font-normal tracking-wide text-mw-ink3 sm:block">
+              <span className="truncate text-[15.5px] font-semibold tracking-tight text-mw-ink">时光序保租房</span>
+              <span className="mt-0.5 hidden text-[11.5px] font-normal tracking-wide text-mw-ink3 sm:block">
                 委托运营管理平台
               </span>
             </span>
@@ -236,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="hidden items-center gap-1.5 text-[12px] text-mw-ink2 lg:flex">
+          <label className="hidden items-center gap-1.5 text-[12.5px] text-mw-ink2 lg:flex">
             <Calendar className="h-3.5 w-3.5 text-mw-ink3" />
             <span className="whitespace-nowrap">基准今天</span>
             <input
@@ -248,7 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 const next = event.target.value;
                 if (isDateStr(next)) setToday(next);
               }}
-              className="mw-input h-8 w-[138px] px-2 text-[12px]"
+              className="mw-input h-8 w-[138px] px-2 text-[12.5px]"
             />
           </label>
           <span className="mx-1 hidden h-4 w-px bg-mw-border lg:block" aria-hidden="true" />
@@ -273,14 +273,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="mw-avatar" aria-hidden="true">
                 {memberInitial}
               </span>
-              <span className="max-w-[120px] truncate text-[12px] text-mw-ink2">{profile.displayName}</span>
+              <span className="max-w-[120px] truncate text-[12.5px] text-mw-ink2">{profile.displayName}</span>
             </span>
           ) : (
             <span className="hidden items-center gap-2 xl:flex" data-testid="app-shell-anonymous">
               <span className="mw-avatar" aria-hidden="true">
                 {memberInitial}
               </span>
-              <span className="text-[12px] text-mw-ink3">未登录</span>
+              <span className="text-[12.5px] text-mw-ink3">未登录</span>
             </span>
           )}
           {profile && (
@@ -303,8 +303,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="border-t border-mw-line p-3">
             <div className="flex items-center justify-between rounded-mw-md bg-mw-surfaceSubtle px-2.5 py-2">
-              <span className="text-[11px] text-mw-ink3">原型版本</span>
-              <span className="rounded-mw-sm bg-mw-surface px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-mw-ink2">
+              <span className="text-[12px] text-mw-ink3">原型版本</span>
+              <span className="rounded-mw-sm bg-mw-surface px-1.5 py-0.5 text-[12px] font-medium tabular-nums text-mw-ink2">
                 M0 · v0.1
               </span>
             </div>
@@ -348,16 +348,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {status === 'authenticated' ? (
                 children
               ) : status === 'loading' ? (
-                <p className="text-[12px] text-mw-ink3">正在读取登录身份…</p>
+                <p className="text-[12.5px] text-mw-ink3">正在读取登录身份…</p>
               ) : (
                 <div className="mw-card mx-auto mt-16 max-w-md p-8 text-center">
-                  <p className="text-[14px] font-semibold text-mw-ink">尚未登录</p>
-                  <p className="mt-2 text-[12px] leading-relaxed text-mw-ink2">
+                  <p className="text-[14.5px] font-semibold text-mw-ink">尚未登录</p>
+                  <p className="mt-2 text-[12.5px] leading-relaxed text-mw-ink2">
                     原型阶段默认使用「测试-勿用」身份；接入真实登录后请把{' '}
-                    <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[11px] text-mw-ink">
+                    <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[12px] text-mw-ink">
                       NEXT_PUBLIC_PROTOTYPE_MODE
                     </code>{' '}
-                    置为 <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[11px] text-mw-ink">false</code>。
+                    置为 <code className="rounded bg-mw-surfaceMuted px-1 py-0.5 text-[12px] text-mw-ink">false</code>。
                   </p>
                 </div>
               )}
@@ -378,7 +378,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-mw-border px-4">
               <span className="flex items-center gap-2.5">
                 <span className="mw-brand-mark" aria-hidden="true" />
-                <span className="text-[14px] font-semibold text-mw-ink">时光序保租房</span>
+                <span className="text-[14.5px] font-semibold text-mw-ink">时光序保租房</span>
               </span>
               <button
                 type="button"

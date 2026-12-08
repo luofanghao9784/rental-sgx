@@ -58,7 +58,7 @@ function QftDetailTabStrip({
               key={t.key}
               type="button"
               onClick={() => onTabChange?.(t.key)}
-              className={`shrink-0 rounded-[8px] border px-2.5 py-1 text-[12px] transition ${
+              className={`shrink-0 rounded-[8px] border px-2.5 py-1 text-[12.5px] transition ${
                 active
                   ? 'border-mw-infoBorder bg-mw-selectedBg font-semibold text-mw-cobalt'
                   : 'border-transparent bg-white text-mw-ink2 hover:border-mw-border hover:text-mw-ink'
@@ -84,7 +84,7 @@ function QftDetailTabStrip({
             key={t.key}
             type="button"
             onClick={() => onTabChange?.(t.key)}
-            className={`relative shrink-0 whitespace-nowrap py-2.5 text-[12.5px] transition ${
+            className={`relative shrink-0 whitespace-nowrap py-2.5 text-[13px] transition ${
               active
                 ? 'font-semibold text-mw-cobalt after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-mw-cobalt'
                 : 'text-mw-ink2 hover:text-mw-ink'
@@ -93,7 +93,7 @@ function QftDetailTabStrip({
             {t.label}
             {typeof t.count === 'number' && (
               <span
-                className={`ml-1 rounded-full px-1.5 py-0 text-[10.5px] font-semibold tabular-nums ${
+                className={`ml-1 rounded-full px-1.5 py-0 text-[11.5px] font-semibold tabular-nums ${
                   active ? 'bg-mw-selectedBg text-mw-selectedText' : 'bg-mw-surfaceMuted text-mw-ink3'
                 }`}
               >
@@ -142,7 +142,7 @@ export function QftDetailModal({
           key={`${b.label}-${idx}`}
           className={
             b.className ||
-            'rounded-full border border-mw-border bg-mw-surfaceSubtle px-2.5 py-0.5 text-[11px] font-medium text-mw-ink2'
+            'rounded-full border border-mw-border bg-mw-surfaceSubtle px-2.5 py-0.5 text-[12px] font-medium text-mw-ink2'
           }
         >
           {b.label}
@@ -167,10 +167,10 @@ export function QftDetailModal({
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-mw-border bg-white px-5 py-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-[16px] font-semibold tracking-tight text-mw-ink">{title}</h2>
+              <h2 className="truncate text-[17px] font-semibold tracking-tight text-mw-ink">{title}</h2>
               {renderedBadges}
             </div>
-            {subtitle && <div className="mt-0.5 text-[12px] text-mw-ink3">{subtitle}</div>}
+            {subtitle && <div className="mt-0.5 text-[12.5px] text-mw-ink3">{subtitle}</div>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

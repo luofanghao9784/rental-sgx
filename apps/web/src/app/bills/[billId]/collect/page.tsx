@@ -129,11 +129,11 @@ export default function BillCollectPage() {
             确认收款
           </button>
           {settled ? (
-            <span className="text-[12px] text-mw-ink3" data-testid="collect-settled">
+            <span className="text-[12.5px] text-mw-ink3" data-testid="collect-settled">
               账单已结清，无需收款。
             </span>
           ) : role === 'FINANCE' ? null : (
-            <span className="text-[12px] text-mw-dangerInk" data-testid="collect-locked">
+            <span className="text-[12.5px] text-mw-dangerInk" data-testid="collect-locked">
               收款与减免由财务执行，当前角色是「{roleName(role)}」，到 /login 切换。
             </span>
           )}

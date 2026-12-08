@@ -89,7 +89,7 @@ export default function CheckoutListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="checkout-filter-total">
+          <span className="ml-auto text-[12.5px] text-mw-ink3" data-testid="checkout-filter-total">
             命中 {formatCount(filtered.length)} 单
           </span>
         </div>
@@ -124,7 +124,7 @@ export default function CheckoutListPage() {
                       <td>
                         <Link
                           href={`/contracts/${checkout.contractId}`}
-                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                          className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           {checkout.contractId}
                         </Link>
@@ -144,13 +144,13 @@ export default function CheckoutListPage() {
                         {node ? (
                           <ApprovalNodePill node={node} testId={`checkout-node-${checkout.id}`} />
                         ) : (
-                          <span className="text-[12px] text-mw-ink3">—</span>
+                          <span className="text-[12.5px] text-mw-ink3">—</span>
                         )}
                       </td>
                       <td>
                         <Link
                           href={`/checkouts/${checkout.id}`}
-                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                          className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           查看
                         </Link>

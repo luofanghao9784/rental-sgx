@@ -189,7 +189,7 @@ export default function CheckoutNewPage() {
             {warning ? (
               <p
                 data-testid="checkout-new-notice-warning"
-                className="mt-3 rounded-[8px] border border-mw-warningBorder bg-mw-warningBg px-3 py-2 text-[12.5px] text-mw-warningInk"
+                className="mt-3 rounded-[8px] border border-mw-warningBorder bg-mw-warningBg px-3 py-2 text-[13px] text-mw-warningInk"
               >
                 {warning}
               </p>
@@ -214,7 +214,7 @@ export default function CheckoutNewPage() {
                   <Money value={contract.deposit} /> / <Money value={contract.depositPaid} />
                 </Field>
               </dl>
-              <p className="mt-3 text-[12px] text-mw-ink2">
+              <p className="mt-3 text-[12.5px] text-mw-ink2">
                 验房后按「押金 − 欠费 − 逾期违约金 − 损坏赔付 − 清洁费 + 电费余额」结算；退款截止 = 验房日 + 7 天。
               </p>
             </SectionCard>
@@ -230,7 +230,7 @@ export default function CheckoutNewPage() {
             >
               发起退租
             </button>
-            <span className="text-[12px] text-mw-ink3">
+            <span className="text-[12.5px] text-mw-ink3">
               退租单生成后状态为「待验房」，审批链四个节点全部待签。
             </span>
           </div>
