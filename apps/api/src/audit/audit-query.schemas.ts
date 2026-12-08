@@ -33,7 +33,7 @@ const auditFilterShape = {
 
 export type AuditLogFilters = z.infer<z.ZodObject<typeof auditFilterShape>>;
 
-/** from 不晚于 to、minDeltaAmount 不大于 maxDeltaAmount：列表查询的区间校验。 */
+/** from 不晚于 to、minDeltaAmount 不大于 maxDeltaAmount：列表与导出共用同一套区间校验。 */
 function checkAuditRanges(value: AuditLogFilters, ctx: z.RefinementCtx): void {
   if (value.from !== undefined && value.to !== undefined && value.from.getTime() > value.to.getTime()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['to'], message: 'to 不得早于 from' });
@@ -55,7 +55,16 @@ const auditListQuerySchema = z
   })
   .superRefine((value, ctx) => checkAuditRanges(value, ctx));
 
+const auditExportBodySchema = z
+  .object({ ...auditFilterShape, reason: z.string().trim().min(1, 'reason 不能为空').max(500, 'reason 过长') })
+  .superRefine((value, ctx) => checkAuditRanges(value, ctx));
+
 export type AuditLogListQuery = z.infer<typeof auditListQuerySchema>;
+
+export interface ParsedAuditExportBody {
+  filters: AuditLogFilters;
+  reason: string;
+}
 
 /** 审计查询参数统一以 400 AUDIT_PAYLOAD_INVALID 拒绝，不向调用方泄露内部校验细节。 */
 function invalidQuery(error: z.ZodError): never {
@@ -63,6 +72,15 @@ function invalidQuery(error: z.ZodError): never {
     400,
     'AUDIT_PAYLOAD_INVALID',
     '审计查询参数不合法',
+    error.issues.map((issue) => ({ field: issue.path.join('.') || '(root)', message: issue.message })),
+  );
+}
+
+function invalidPayload(error: z.ZodError): never {
+  throw new DomainHttpException(
+    400,
+    'AUDIT_PAYLOAD_INVALID',
+    '审计请求参数不合法',
     error.issues.map((issue) => ({ field: issue.path.join('.') || '(root)', message: issue.message })),
   );
 }
@@ -80,4 +98,12 @@ export function parseAuditDetailParams(input: unknown): string {
   const result = auditDetailParamsSchema.safeParse(input ?? {});
   if (!result.success) invalidQuery(result.error);
   return result.data.auditId;
+}
+
+/** 导出请求体：筛选条件与列表一致，另带必填 export reason；导出本身会写 audit:export 审计。 */
+export function parseAuditExportBody(input: unknown): ParsedAuditExportBody {
+  const result = auditExportBodySchema.safeParse(input ?? {});
+  if (!result.success) invalidPayload(result.error);
+  const { reason, ...filters } = result.data;
+  return { filters, reason };
 }

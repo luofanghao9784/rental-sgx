@@ -4,7 +4,7 @@ import { formatShanghaiTimestamp } from '@sgx/domain-rules/clock';
 import { toMoneyStr } from '@sgx/domain-rules/money';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
-import type { AuditLogListQuery } from './audit-query.schemas';
+import type { AuditLogFilters, AuditLogListQuery } from './audit-query.schemas';
 
 export interface AuditQueryScope {
   mode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS';
@@ -117,7 +117,8 @@ export class AuditQueryService {
     return toAuditLogView(row);
   }
 
-  private async buildWhere(actor: AuditQueryActor, query: AuditLogListQuery): Promise<Prisma.AuditLogWhereInput> {
+  /** 列表与导出共用同一套项目范围与筛选条件解析。 */
+  async buildWhere(actor: AuditQueryActor, query: AuditLogFilters): Promise<Prisma.AuditLogWhereInput> {
     const assigned = actor.projectScope.mode === 'ASSIGNED_PROJECTS';
     const where: Prisma.AuditLogWhereInput = {};
     if (query.projectId !== undefined) {
