@@ -1,0 +1,100 @@
+name: Deploy Image Check
+
+# Issue #294：PR 级验证 CloudBase 单镜像（PG16 + API + Web + 种子账号）可构建、可真实登录。
+# 与 deploy-staging.yml 相同镜像，但不占用测试环境、不使用生产 secret（口令在 CI 内随机生成）。
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - deploy/**
+      - apps/api/**
+      - packages/domain-rules/package.json
+      - apps/web/next.config.ts
+      - apps/web/package.json
+      - package.json
+      - pnpm-lock.yaml
+      - .github/workflows/deploy-image-check.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-image-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-login-check:
+    name: 构建测试环境镜像并验证真实登录
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build staging image
+        run: docker build --tag sgx-staging:ci .
+
+      - name: Start container with generated test credentials
+        run: |
+          set -euo pipefail
+          JWT_SECRET="ci-jwt-$(openssl rand -hex 24)"
+          PII_KEY="ci-pii-$(openssl rand -hex 24)"
+          SEED_PASSWORD="Ci$(openssl rand -hex 6)!A1a"
+          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
+          docker run -d --name sgx-staging-check \
+            -p 3000:3000 \
+            -e AUTH_JWT_SECRET="$JWT_SECRET" \
+            -e AUTH_PII_KEY="$PII_KEY" \
+            -e STAGING_SEED_PASSWORD="$SEED_PASSWORD" \
+            -e STAGING_SEED_USERNAME=test_admin \
+            sgx-staging:ci
+
+      - name: Wait for web and API readiness
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/v1/health | grep -q '"status":"ok"'; then
+              echo "API 就绪（第 ${attempt} 次探测）"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::容器内 API 在 120 秒内未就绪"
+          docker logs sgx-staging-check || true
+          exit 1
+
+      - name: Verify real login, session and noindex header
+        run: |
+          set -euo pipefail
+          BASE=http://127.0.0.1:3000
+
+          LOGIN=$(curl -fsS -X POST "$BASE/api/v1/auth/login" \
+            -H 'content-type: application/json' \
+            -d "{\"username\":\"test_admin\",\"password\":\"${SEED_PASSWORD}\"}")
+          echo "$LOGIN" | grep -q '"success":true' || { echo "登录未返回成功信封: $LOGIN"; exit 1; }
+          TOKEN=$(node -e "const d = JSON.parse(process.argv[1]); process.stdout.write(d.data.accessToken)" "$LOGIN")
+          [ -n "$TOKEN" ] || { echo "登录响应缺少 accessToken"; exit 1; }
+
+          ME=$(curl -fsS "$BASE/api/v1/auth/me" -H "authorization: Bearer $TOKEN")
+          echo "$ME" | grep -q '"accountStatus":"ACTIVE"' || { echo "/auth/me 未返回 ACTIVE 员工: $ME"; exit 1; }
+
+          WRONG_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/auth/login" \
+            -H 'content-type: application/json' \
+            -d '{"username":"test_admin","password":"wrong-password"}')
+          [ "$WRONG_STATUS" = "401" ] || { echo "错误口令未被拒绝，实际 HTTP $WRONG_STATUS"; exit 1; }
+
+          HEADERS=$(curl -sI "$BASE/login")
+          echo "$HEADERS" | grep -qi 'x-robots-tag:.*noindex' || { echo "/login 缺少 noindex 防收录头"; exit 1; }
+
+          echo "镜像内真实登录、会话与防收录响应头验证通过"
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs sgx-staging-check || true
+
+      - name: Stop container
+        if: always()
+        run: docker rm -f sgx-staging-check || true
