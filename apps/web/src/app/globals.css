@@ -1062,6 +1062,60 @@ input[type='radio'] {
   }
 }
 
+/* 登录页全幅一体双模式令牌（由 #102 引入，供双模式登录页复用） */
+.sgx-login {
+  position: relative; display: flex; min-height: 100dvh; flex-direction: column;
+  justify-content: space-between; overflow-x: hidden; background: var(--lg-bg); color: var(--lg-ink);
+  transition: background-color 240ms var(--mw-ease), color 180ms var(--mw-ease);
+}
+.sgx-login, .sgx-login[data-login-theme='day'] {
+  --lg-bg: #f2f2f0; --lg-ink: #111620; --lg-ink2: #4b5565; --lg-ink3: #798494;
+  --lg-line: rgba(17, 22, 32, 0.11); --lg-line-soft: rgba(17, 22, 32, 0.07);
+  --lg-glass: rgba(255, 255, 255, 0.8); --lg-glass-border: rgba(255, 255, 255, 0.94);
+  --lg-glass-shadow: 0 24px 64px rgba(15, 23, 42, 0.09), 0 4px 14px rgba(15, 23, 42, 0.04), inset 0 1px 0 #fff;
+  --lg-specular: linear-gradient(90deg, transparent, rgba(22, 93, 255, 0.44), transparent);
+  --lg-track: rgba(235, 238, 244, 0.85); --lg-thumb: #ffffff; --lg-thumb-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  --lg-input: rgba(255, 255, 255, 0.78); --lg-input-focus: #ffffff; --lg-input-border: rgba(15, 23, 42, 0.12);
+  --lg-focus: #165dff; --lg-halo: 0 0 0 3px rgba(22, 93, 255, 0.13);
+  --lg-cta-bg: #111620; --lg-cta-ink: #ffffff; --lg-cta-hover: #165dff; --lg-cta-shadow: 0 8px 22px rgba(17, 22, 32, 0.16);
+  --lg-ghost-bg: rgba(255, 255, 255, 0.62); --lg-ghost-hover: rgba(255, 255, 255, 0.95); --lg-ghost-border: rgba(15, 23, 42, 0.1);
+  --lg-role-bg: rgba(255, 255, 255, 0.66); --lg-role-active: rgba(240, 246, 255, 0.95); --lg-role-active-border: #165dff;
+  --lg-toggle-bg: rgba(255, 255, 255, 0.62);
+  --lg-mist: linear-gradient(0deg, #f2f2f0 0%, rgba(242, 242, 240, 0.94) 22%, rgba(242, 242, 240, 0.65) 42%, transparent 68%);
+}
+.sgx-login[data-login-theme='night'] {
+  --lg-bg: #070a0f; --lg-ink: #f8fafc; --lg-ink2: #94a3b8; --lg-ink3: #64748b;
+  --lg-line: rgba(255, 255, 255, 0.11); --lg-line-soft: rgba(255, 255, 255, 0.075);
+  --lg-glass: rgba(14, 19, 27, 0.78); --lg-glass-border: rgba(255, 255, 255, 0.1);
+  --lg-glass-shadow: 0 28px 68px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --lg-specular: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.56), transparent);
+  --lg-track: rgba(8, 11, 16, 0.78); --lg-thumb: #1e2736; --lg-thumb-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --lg-input: rgba(8, 11, 16, 0.72); --lg-input-focus: #080b10; --lg-input-border: rgba(255, 255, 255, 0.1);
+  --lg-focus: #3b82f6; --lg-halo: 0 0 0 3px rgba(59, 130, 246, 0.18);
+  --lg-cta-bg: #f8fafc; --lg-cta-ink: #070a0f; --lg-cta-hover: #ffffff; --lg-cta-shadow: 0 4px 16px rgba(255, 255, 255, 0.14);
+  --lg-ghost-bg: rgba(255, 255, 255, 0.03); --lg-ghost-hover: rgba(255, 255, 255, 0.07); --lg-ghost-border: rgba(255, 255, 255, 0.1);
+  --lg-role-bg: rgba(10, 14, 21, 0.7); --lg-role-active: rgba(19, 27, 40, 0.95); --lg-role-active-border: #3b82f6;
+  --lg-toggle-bg: rgba(19, 25, 35, 0.75);
+  --lg-mist: linear-gradient(0deg, #070a0f 0%, rgba(7, 10, 15, 0.92) 22%, rgba(7, 10, 15, 0.62) 42%, transparent 66%);
+}
+.sgx-login-mist { background: var(--lg-mist); }
+.sgx-login-glass {
+  background: var(--lg-glass); border: 1px solid var(--lg-glass-border); box-shadow: var(--lg-glass-shadow);
+  backdrop-filter: blur(32px) saturate(1.4); -webkit-backdrop-filter: blur(32px) saturate(1.4);
+  animation: mwFadeSlideUp 320ms var(--mw-ease) backwards;
+}
+.sgx-login-specular { background: var(--lg-specular); transition: transform 220ms var(--mw-ease); }
+.sgx-login-input {
+  border: 1px solid var(--lg-input-border); background: var(--lg-input); color: var(--lg-ink);
+  transition: border-color 160ms var(--mw-ease), background-color 160ms var(--mw-ease), box-shadow 160ms var(--mw-ease);
+}
+.sgx-login-input:focus { border-color: var(--lg-focus); background: var(--lg-input-focus); box-shadow: var(--lg-halo); outline: none; }
+.sgx-login-cta { background: var(--lg-cta-bg); color: var(--lg-cta-ink); box-shadow: var(--lg-cta-shadow); transition: background-color 180ms var(--mw-ease), transform 120ms var(--mw-ease); }
+.sgx-login-cta:hover { background: var(--lg-cta-hover); }
+.sgx-login-cta:active { transform: scale(0.986); }
+.sgx-login-demo { border: 1px solid var(--lg-ghost-border); background: var(--lg-ghost-bg); color: var(--lg-ink2); transition: all 160ms var(--mw-ease); }
+.sgx-login-demo:hover { background: var(--lg-ghost-hover); color: var(--lg-ink); }
+
 /* ---------------------------------------------------------------------------
  * 动效系统：短、轻、可预期
  * ------------------------------------------------------------------------- */
@@ -1208,6 +1262,8 @@ div.fixed.inset-0.items-center.justify-center > form {
   .mw-live-dot,
   .mw-skeleton,
   .mw-meter-segment,
+  .sgx-login-glass,
+  .sgx-login-specular,
   div.fixed.inset-0.justify-end,
   div.fixed.inset-0.items-center.justify-center,
   div.fixed.inset-0.justify-end > div,
