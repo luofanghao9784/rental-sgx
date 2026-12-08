@@ -1,16 +1,28 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Field, Money, PendingBadge, SectionCard } from '@/components/prototype/ui';
 import { formatArea, formatUnitPrice } from '@/prototype/format';
 import { formatPendingFieldLabel, submitRoomPricing, validateRoomPricing, type RoomPricingDetail } from '@/lib/property-pricing-client';
 
-export function RoomPricingPanel({ initialDetail }: { initialDetail: RoomPricingDetail }) {
+export function RoomPricingPanel({
+  initialDetail,
+  prototypeMode = false,
+  onPrototypeSubmit,
+}: {
+  initialDetail: RoomPricingDetail;
+  prototypeMode?: boolean;
+  onPrototypeSubmit?: (monthlyRent: string, unitPrice: string, reason: string) => void;
+}) {
   const [detail, setDetail] = useState(initialDetail);
   const [unitPrice, setUnitPrice] = useState(initialDetail.unitPrice ?? initialDetail.effectivePolicy.unitPriceMin);
   const [reason, setReason] = useState('测试-勿用·人工定价');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setDetail(initialDetail);
+  }, [initialDetail]);
 
   const validation = useMemo(
     () => validateRoomPricing({ areaSqm: detail.areaSqm, unitPrice, isFurnishedDecoration: detail.isFurnishedDecoration, policy: detail.effectivePolicy }),
@@ -22,6 +34,17 @@ export function RoomPricingPanel({ initialDetail }: { initialDetail: RoomPricing
     event.preventDefault();
     if (!validation.passed || !detail.readiness || locked) return;
     setError(null);
+    if (prototypeMode) {
+      onPrototypeSubmit?.(validation.monthlyRent, unitPrice, reason);
+      setDetail((prev) => ({
+        ...prev,
+        unitPrice,
+        monthlyRent: validation.monthlyRent,
+        pricingStatus: 'PRICED',
+        version: (prev.version ?? 0) + 1,
+      }));
+      return;
+    }
     setSaving(true);
     try {
       setDetail(await submitRoomPricing(detail.roomId, { unitPrice, expectedVersion: detail.version, reason }));
