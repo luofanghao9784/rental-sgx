@@ -52,6 +52,10 @@
     "./room-lifecycle": {
       "types": "./src/room-lifecycle.ts",
       "default": "./src/room-lifecycle.ts"
+    },
+    "./contract-rules": {
+      "types": "./src/contract-rules.ts",
+      "default": "./src/contract-rules.ts"
     }
   },
   "scripts": {
