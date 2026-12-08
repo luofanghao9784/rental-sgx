@@ -18,9 +18,11 @@ import {
 } from './files.constants';
 import { FileAssetBindingService } from './file-asset-binding.service';
 import { FilesDownloadService } from './files.download.service';
+import { FilesLifecycleService } from './files.lifecycle.service';
 import { FilesService } from './files.service';
 import { InMemoryObjectStorage } from './object-storage.memory';
 import { FilesScanController } from './files-scan.controller';
+import { ProjectFileLifecycleController } from './files.lifecycle.controller';
 import { FilesStreamController } from './files.stream.controller';
 import { ProjectFilesController } from './project-files.controller';
 
@@ -39,7 +41,7 @@ export class FilesModule {
     return {
       module: FilesModule,
       imports: [AuditModule.forRoot({ clock })],
-      controllers: [FilesScanController, FilesStreamController, ProjectFilesController],
+      controllers: [FilesScanController, FilesStreamController, ProjectFileLifecycleController, ProjectFilesController],
       providers: [
         PrismaService,
         { provide: CLOCK_PORT, useValue: clock },
@@ -49,13 +51,14 @@ export class FilesModule {
         { provide: FILES_STREAM_TOKEN_SECRET, useValue: options.streamTokenSecret ?? process.env.FILES_STREAM_TOKEN_SECRET ?? FILES_DEV_STREAM_TOKEN_SECRET },
         FilesService,
         FilesDownloadService,
+        FilesLifecycleService,
         FileAssetBindingService,
         SharedStaffAndEntrustAuthGuard,
         RbacPermissionGuard,
         ProjectScopeGuard,
         ...(options.auditWriter ? [{ provide: AuditLogWriter, useValue: options.auditWriter }] : []),
       ],
-      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService, FileAssetBindingService],
+      exports: [CLOCK_PORT, FILES_OBJECT_STORAGE_PORT, FILES_POLICY_CONFIG, FILES_CAPABILITY_SWITCHES, FilesService, FilesLifecycleService, FileAssetBindingService],
     };
   }
 }

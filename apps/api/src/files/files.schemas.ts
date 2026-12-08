@@ -43,6 +43,36 @@ export const FileAssetMetadataSchema = z.object({
 });
 export type FileAssetMetadata = z.infer<typeof FileAssetMetadataSchema>;
 
+/** DELETE /api/v1/projects/:projectId/files/:fileId 请求体（P-02 §6.2）。 */
+export const SoftDeleteFileBodySchema = z.object({
+  reason: z.string().trim().min(1).max(500),
+  expectedVersion: z.number().int().nonnegative(),
+}).strict();
+export type SoftDeleteFileBody = z.infer<typeof SoftDeleteFileBodySchema>;
+
+/** PATCH /api/v1/projects/:projectId/files/:fileId/legal-hold 请求体（P-02 §6.2）。 */
+export const SetLegalHoldBodySchema = z.object({
+  legalHold: z.boolean(),
+  reason: z.string().trim().min(1).max(500),
+  expectedVersion: z.number().int().nonnegative(),
+}).strict();
+export type SetLegalHoldBody = z.infer<typeof SetLegalHoldBodySchema>;
+
+export const SoftDeleteFileResponseSchema = z.object({
+  fileId: UuidSchema,
+  lifecycleStatus: z.literal('SOFT_DELETED'),
+  deletedAt: z.string().min(1),
+  version: z.number().int().nonnegative(),
+});
+export type SoftDeleteFileResponse = z.infer<typeof SoftDeleteFileResponseSchema>;
+
+export const SetLegalHoldResponseSchema = z.object({
+  fileId: UuidSchema,
+  legalHold: z.boolean(),
+  version: z.number().int().nonnegative(),
+});
+export type SetLegalHoldResponse = z.infer<typeof SetLegalHoldResponseSchema>;
+
 /** GET /api/v1/projects/:projectId/files/:fileId/download-url 响应契约（P-02 §6.2）。 */
 export const DownloadUrlResponseSchema = z.object({
   fileId: UuidSchema,
