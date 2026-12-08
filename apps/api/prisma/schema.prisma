@@ -393,6 +393,7 @@ model Project {
   roomExchangeChains     RoomExchangeChain[]
   checkoutTriggerRecords CheckoutTriggerRecord[]
   contractParamConfigs    ContractParameterConfig[]
+  contracts               Contract[]
 
   @@map("projects")
 }
@@ -446,6 +447,7 @@ model Room {
   roomStatusHistories RoomStatusHistory[]
   roomEarnestDeposits RoomEarnestDeposit[]
   moveInHandovers     MoveInHandover[]
+  contracts           Contract[]
 
   @@unique([projectId, roomNumber])
   @@unique([buildingId, floor, unitNo])
@@ -604,6 +606,7 @@ model EntrustParty {
   updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz
   accounts              ExternalSubjectAccount[]
   contractParamConfigs  ContractParameterConfig[]
+  contracts             Contract[]
   @@map("entrust_parties")
 }
 model ExternalSubjectAccount {
@@ -854,6 +857,7 @@ model Tenant {
   tenantMaterials TenantMaterial[]
   reviewRecords   TenantReviewRecord[]
   earnestDeposits RoomEarnestDeposit[]
+  contracts       Contract[]
 
   @@index([projectId, stage])
   @@index([householdId])
@@ -1175,3 +1179,78 @@ model ContractParameterRevision {
   @@map("contract_parameter_revisions")
 }
 
+
+enum ContractLeaseMode {
+  INDIVIDUAL
+  ENTERPRISE
+}
+
+enum ContractStatus {
+  ACTIVE
+  RENEWED
+  TERMINATED
+  RESCINDED
+}
+
+enum HousingFilingStatus {
+  PENDING_ENTRY
+  ENTERED
+  UNDER_FINAL_REVIEW
+  FILED
+  FINAL_REVIEW_REJECTED
+}
+
+enum PoliceFilingStatus {
+  REGISTERED
+  PENDING_ENTRY
+  ENTERED
+  UNDER_FINAL_REVIEW
+  FILED
+  FINAL_REVIEW_REJECTED
+}
+
+model Contract {
+  id                     String                @id @default(uuid()) @db.Uuid
+  contractNo             String                @unique @map("contract_no")
+  projectId              String                @map("project_id") @db.Uuid
+  roomId                 String                @map("room_id") @db.Uuid
+  tenantRefId            String                @map("tenant_ref_id") @db.Uuid
+  entrustPartyId         String                @map("entrust_party_id") @db.Uuid
+  leaseMode              ContractLeaseMode     @map("lease_mode")
+  enterpriseName         String?               @map("enterprise_name")
+  lessorNameSnapshot     String                @map("lessor_name_snapshot")
+  signDate               DateTime              @map("sign_date") @db.Date
+  startDate              DateTime              @map("start_date") @db.Date
+  endDate                DateTime              @map("end_date") @db.Date
+  monthlyRent            Decimal               @map("monthly_rent") @db.Decimal(14, 2)
+  unitPrice              Decimal?              @map("unit_price") @db.Decimal(14, 2)
+  leaseTermMonths        Int                   @map("lease_term_months")
+  paymentMethod          ContractPaymentMethod @map("payment_method")
+  payAheadDays           Int                   @map("pay_ahead_days")
+  depositAmount          Decimal               @map("deposit_amount") @db.Decimal(14, 2)
+  overdueDailyRate       Decimal               @map("overdue_daily_rate") @db.Decimal(14, 4)
+  terminationOverdueDays Int                   @map("termination_overdue_days")
+  depositRefundDays      Int                   @map("deposit_refund_days")
+  roundPartialMonthUp    Boolean               @map("round_partial_month_up")
+  parameterConfigVersion Int                   @map("parameter_config_version")
+  parentContractId       String?               @map("parent_contract_id") @db.Uuid
+  status                 ContractStatus        @default(ACTIVE)
+  housingFilingStatus    HousingFilingStatus   @default(PENDING_ENTRY) @map("housing_filing_status")
+  housingFilingNo        String?               @map("housing_filing_no")
+  policeFilingStatus     PoliceFilingStatus?   @map("police_filing_status")
+  scanFileId             String?               @unique @map("scan_file_id") @db.Uuid
+  version                Int                   @default(0)
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  room           Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  tenant         Tenant       @relation(fields: [tenantRefId], references: [id], onDelete: Cascade)
+  entrustParty   EntrustParty @relation(fields: [entrustPartyId], references: [id], onDelete: Cascade)
+  parentContract Contract?    @relation("ContractLineage", fields: [parentContractId], references: [id], onDelete: SetNull)
+  childContracts Contract[]   @relation("ContractLineage")
+
+  @@index([projectId, status, housingFilingStatus])
+  @@index([roomId, status])
+  @@map("contracts")
+}
