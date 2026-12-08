@@ -43,6 +43,15 @@ export const FileAssetMetadataSchema = z.object({
 });
 export type FileAssetMetadata = z.infer<typeof FileAssetMetadataSchema>;
 
+/** GET /api/v1/projects/:projectId/files/:fileId/download-url 响应契约（P-02 §6.2）。 */
+export const DownloadUrlResponseSchema = z.object({
+  fileId: UuidSchema,
+  downloadUrl: z.string().min(1),
+  expiresAt: z.string().min(1),
+  accessMode: z.enum(['SIGNED_URL', 'CONTROLLED_STREAM']),
+});
+export type DownloadUrl = z.infer<typeof DownloadUrlResponseSchema>;
+
 /** POST /api/v1/files/:fileId/scan-result 请求体（病毒扫描内部回调，P-02 §5.2）。 */
 export const ScanResultBodySchema = z
   .object({

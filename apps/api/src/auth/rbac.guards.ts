@@ -7,6 +7,7 @@ import type { InternalActorContext } from './auth.constants';
 import { evaluatePermission } from './permission-matrix';
 
 export const REQUIRE_PERMISSION_KEY = 'sgx:auth:requirePermission';
+export const REQUIRE_ANY_PERMISSION_KEY = 'sgx:auth:requireAnyPermission';
 export const PROJECT_SCOPE_SOURCE_KEY = 'sgx:auth:projectScopeSource';
 export const SHARED_AUTH_ROUTE_KEY = 'sgx:auth:sharedAuthRoute';
 
@@ -20,6 +21,9 @@ export interface ProjectScopeSourceDescriptor {
 
 /** 路由声明所需操作码（P-01 §6.4）；未声明时 RbacPermissionGuard 透传，路由覆盖性由 #161 守护。 */
 export const RequirePermission = (...operationCodes: string[]) => SetMetadata(REQUIRE_PERMISSION_KEY, operationCodes);
+
+/** 路由声明「至少持有其一」的操作码（P-02 §6.3 下载链：file:download 或 document:view_original）。 */
+export const RequireAnyPermission = (...operationCodes: string[]) => SetMetadata(REQUIRE_ANY_PERMISSION_KEY, operationCodes);
 
 /** 声明三级档案资源来源，Guard 在服务端反查真实 projectId 后再比对 ProjectDataScope（P-01 §3.2）。 */
 export const ProjectScopeSource = (...sources: ProjectScopeSourceDescriptor[]) => SetMetadata(PROJECT_SCOPE_SOURCE_KEY, sources);
@@ -39,9 +43,19 @@ export class RbacPermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
+    const actor = context.switchToHttp().getRequest<GuardedRequest>().actor;
+    const requiredAny = this.reflector.getAllAndOverride<string[]>(REQUIRE_ANY_PERMISSION_KEY, [context.getHandler(), context.getClass()]);
+    if (requiredAny && requiredAny.length > 0) {
+      if (!actor) {
+        if (this.isSharedAuthRoute(context)) return true;
+        throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未提供有效认证凭据');
+      }
+      const anyAllowed = requiredAny.some((operationCode) => evaluatePermission(operationCode, actor.roles) === 'ALLOW');
+      if (!anyAllowed) throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权执行该操作');
+      return true;
+    }
     const required = this.reflector.getAllAndOverride<string[]>(REQUIRE_PERMISSION_KEY, [context.getHandler(), context.getClass()]);
     if (!required || required.length === 0) return true;
-    const actor = context.switchToHttp().getRequest<GuardedRequest>().actor;
     if (!actor) {
       if (this.isSharedAuthRoute(context)) return true;
       throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未提供有效认证凭据');
