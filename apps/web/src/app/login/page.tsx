@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
 import { isPrototypeMode } from '@/components/auth-provider';
-import { ApiClientError } from '@/lib/api';
+import { LoginForgotPasswordDialog } from '@/components/login-forgot-password-dialog';
 import {
+  mapLoginError,
   persistLoginTheme, readStoredLoginTheme, resolveInitialLoginTheme,
   submitStaffLogin, validateLoginCredentials, validateSmsPhone,
   type LoginAuthMode, type LoginCardView, type LoginTheme,
@@ -28,6 +29,7 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [countdown, setCountdown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'error' | 'info'; text: string } | null>(null);
   const [selectedRole, setSelectedRole] = useState<RoleKey>(role);
 
@@ -78,8 +80,8 @@ export default function LoginPage() {
       await submitStaffLogin({ username: account, password });
       router.push('/dashboard');
     } catch (err) {
-      const text = err instanceof ApiClientError ? err.message : '登录失败，请稍后重试。';
-      setNotice({ tone: 'error', text });
+      // P-01 §6.3：按错误码映射为固定中文提示，未知异常与网络异常分开兜底。
+      setNotice({ tone: 'error', text: mapLoginError(err).text });
     } finally {
       setSubmitting(false);
     }
@@ -218,7 +220,8 @@ export default function LoginPage() {
                       <label htmlFor="loginPassword" className="font-medium text-[var(--lg-ink2)]">登录密码</label>
                       <button
                         type="button"
-                        onClick={() => setNotice({ tone: 'info', text: '忘记密码请联系项目管理员或人事部门重置。' })}
+                        data-testid="login-forgot-password"
+                        onClick={() => { setNotice(null); setForgotOpen(true); }}
                         className="text-[var(--lg-ink3)] hover:text-[var(--lg-focus)]"
                       >
                         忘记密码？
@@ -281,7 +284,7 @@ export default function LoginPage() {
                   <span>离职 / 停用实时失效</span>
                 </div>
 
-                <button type="submit" disabled={submitting} className="sgx-login-cta mt-0.5 inline-flex h-[45px] w-full items-center justify-center gap-2 rounded-[10px] text-[14px] font-semibold disabled:opacity-65">
+                <button type="submit" data-testid="login-submit" disabled={submitting} className="sgx-login-cta mt-0.5 inline-flex h-[45px] w-full items-center justify-center gap-2 rounded-[10px] text-[14px] font-semibold disabled:opacity-65">
                   <span>{submitting ? '正在验证身份…' : '进入工作台'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
@@ -350,6 +353,8 @@ export default function LoginPage() {
         <span>时光序保租房管理系统 · 运营端</span>
         <span>脱敏与最小权限策略已启用 · 仅限授权内部员工访问</span>
       </footer>
+
+      <LoginForgotPasswordDialog open={forgotOpen} onClose={() => setForgotOpen(false)} />
     </div>
   );
 }
