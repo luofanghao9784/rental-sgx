@@ -6,9 +6,10 @@ import { GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from './common
 import { PrismaService } from './common/prisma.service';
 import { HealthController } from './health.controller';
 import { NotificationModule } from './notification/notification.module';
+import { PropertyModule } from './property/property.module';
 
 @Module({
-  imports: [AuditModule.forRoot(), AuthModule.forRoot(), NotificationModule.forRoot()],
+  imports: [AuditModule.forRoot(), AuthModule.forRoot(), NotificationModule.forRoot(), PropertyModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
