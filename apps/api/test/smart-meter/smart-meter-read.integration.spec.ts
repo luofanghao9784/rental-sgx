@@ -264,6 +264,8 @@ describe('智能电表查询与三级电价（RQ-009 §6.2，真 PG 集成）', 
     const readonly = await createExternalToken('CLIENT_READONLY', { projectIds: [tree.projectId] });
 
     const deniedRes = await req('GET', `/api/v1/rooms/${tree.roomId}/smart-meter`, { token: tenant.token });
+    const diagSession = await prisma.externalSubjectSession.findFirst({ where: { id: JSON.parse(Buffer.from(tenant.token.split('.')[1]!, 'base64url').toString('utf8')).sid }, include: { subject: true } });
+    console.log('DIAG', JSON.stringify({ status: deniedRes.status, body: deniedRes.body, now: clock.now().toISOString(), claims: JSON.parse(Buffer.from(tenant.token.split('.')[1]!, 'base64url').toString('utf8')), session: diagSession && { status: diagSession.status, expiresAt: diagSession.expiresAt, subjectStatus: diagSession.subject.status, tokenVersion: diagSession.subject.tokenVersion, scopes: (await prisma.externalSubjectProjectScope.findMany({ where: { subjectId: diagSession.subjectId } })).length } }));
     expect(deniedRes.status).toBe(403);
     expect(deniedRes.body.error.code).toBe('AUTH_FORBIDDEN');
 

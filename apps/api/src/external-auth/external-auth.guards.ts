@@ -24,6 +24,7 @@ export function verifyExternalJwt(token: string, nowSec: number, expectedAud: st
   try { parsed = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')) as ExternalJwtClaims; }
   catch { throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '认证凭据格式无效'); }
   if (!parsed || typeof parsed.sub !== 'string' || typeof parsed.sid !== 'string' || parsed.actorType !== 'EXTERNAL_SUBJECT' || (parsed.subjectType !== 'CLIENT_READONLY' && parsed.subjectType !== 'TENANT') || parsed.aud !== expectedAud || typeof parsed.tv !== 'number' || typeof parsed.exp !== 'number') {
+    console.log('DIAGGUARD', JSON.stringify({ has: !!parsed, sub: typeof parsed?.sub, sid: typeof parsed?.sid, actorType: parsed?.actorType, subjectType: parsed?.subjectType, aud: parsed?.aud, expectedAud, tv: parsed?.tv, tvType: typeof parsed?.tv, exp: parsed?.exp, expType: typeof parsed?.exp }));
     throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '认证凭据载荷无效');
   }
   if (nowSec >= parsed.exp) throw new DomainHttpException(401, 'AUTH_TOKEN_EXPIRED', '登录凭据已过期');
