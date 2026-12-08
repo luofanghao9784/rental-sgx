@@ -224,3 +224,69 @@ model FileOriginalAccessGrant {
   @@index([projectId, status, expiresAt])
   @@map("file_original_access_grants")
 }
+
+enum AuditOutcome {
+  SUCCESS
+  FAILURE
+}
+
+enum AuditIntegrityStatus {
+  PASSED
+  MISMATCH
+  GAP_DETECTED
+}
+
+model AuditLog {
+  id                 String       @id @default(uuid()) @db.Uuid
+  seqNo              BigInt       @unique @default(autoincrement()) @map("seq_no")
+  actorType          ActorType    @map("actor_type")
+  actorId            String       @map("actor_id")
+  actorNameMasked    String       @map("actor_name_masked")
+  actorRolesSnapshot String[]     @map("actor_roles_snapshot")
+  occurredAt         DateTime     @map("occurred_at") @db.Timestamptz(6)
+  actionCode         String       @map("action_code")
+  resourceType       String       @map("resource_type")
+  resourceId         String       @map("resource_id")
+  projectId          String?      @map("project_id") @db.Uuid
+  roomId             String?      @map("room_id") @db.Uuid
+  beforeSnapshot     Json?        @map("before_snapshot")
+  afterSnapshot      Json?        @map("after_snapshot")
+  amountBefore       Decimal?     @map("amount_before") @db.Decimal(14, 2)
+  amountAfter        Decimal?     @map("amount_after") @db.Decimal(14, 2)
+  deltaAmount        Decimal?     @map("delta_amount") @db.Decimal(14, 2)
+  requestId          String       @map("request_id")
+  traceId            String?      @map("trace_id")
+  idempotencyKey     String?      @map("idempotency_key")
+  outcome            AuditOutcome
+  reason             String?
+  payloadHash        String       @map("payload_hash")
+  chainScopeKey      String       @map("chain_scope_key")
+  chainSeq           BigInt?      @map("chain_seq")
+  prevHash           String?      @map("prev_hash")
+  entryHash          String?      @map("entry_hash")
+
+  @@unique([chainScopeKey, chainSeq])
+  @@index([projectId, occurredAt(sort: Desc)])
+  @@index([resourceType, resourceId, occurredAt(sort: Desc)])
+  @@index([actorType, actorId, occurredAt(sort: Desc)])
+  @@index([actionCode, occurredAt(sort: Desc)])
+  @@index([projectId, deltaAmount])
+  @@index([chainScopeKey, seqNo])
+  @@map("audit_logs")
+}
+
+model AuditIntegrityCheck {
+  id               String               @id @default(uuid()) @db.Uuid
+  checkedAt        DateTime             @map("checked_at") @db.Timestamptz(6)
+  chainScopeKey    String               @map("chain_scope_key")
+  fromSeqNo        BigInt               @map("from_seq_no")
+  toSeqNo          BigInt               @map("to_seq_no")
+  checkedCount     Int                  @map("checked_count")
+  status           AuditIntegrityStatus
+  firstBrokenSeqNo BigInt?              @map("first_broken_seq_no")
+  batchSealHash    String?              @map("batch_seal_hash")
+  details          Json?
+
+  @@index([chainScopeKey, checkedAt(sort: Desc)])
+  @@map("audit_integrity_checks")
+}
