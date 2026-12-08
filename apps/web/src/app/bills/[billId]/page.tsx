@@ -124,7 +124,7 @@ export default function BillDetailPage() {
         {view.overdueDays > 0 ? (
           <div
             data-testid="bill-terminable"
-            className={`mt-3 flex items-center gap-2 text-[12.5px] ${
+            className={`mt-3 flex items-center gap-2 text-[13px] ${
               view.terminable ? 'text-mw-dangerInk' : 'text-mw-ink2'
             }`}
           >
@@ -162,14 +162,14 @@ export default function BillDetailPage() {
             </tbody>
           </table>
         </div>
-        <div className="mt-3 flex items-center justify-end gap-3 border-t border-mw-line pt-3 text-[12.5px] text-mw-ink2">
-          应收合计 <Money value={view.receivable} className="text-[15px]" />
+        <div className="mt-3 flex items-center justify-end gap-3 border-t border-mw-line pt-3 text-[13px] text-mw-ink2">
+          应收合计 <Money value={view.receivable} className="text-[15.5px]" />
         </div>
       </SectionCard>
 
       <SectionCard title="减免记录" testId="bill-waivers-card">
         {bill.waivers.length === 0 ? (
-          <p className="mb-3 text-[12px] text-mw-ink3">该账单还没有减免记录。</p>
+          <p className="mb-3 text-[12.5px] text-mw-ink3">该账单还没有减免记录。</p>
         ) : (
           <div className="mb-3 overflow-x-auto">
             <table className="mw-table" data-testid="bill-waivers-table">
@@ -206,7 +206,7 @@ export default function BillDetailPage() {
         <div className="flex flex-col gap-2 border-t border-mw-line pt-3">
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] text-mw-ink3">减免金额</span>
+              <span className="text-[12px] text-mw-ink3">减免金额</span>
               <input
                 value={waiveAmount}
                 onChange={(event) => setWaiveAmount(event.target.value)}
@@ -217,7 +217,7 @@ export default function BillDetailPage() {
               />
             </label>
             <label className="flex flex-1 flex-col gap-1">
-              <span className="text-[11.5px] text-mw-ink3">减免原因（必填）</span>
+              <span className="text-[12px] text-mw-ink3">减免原因（必填）</span>
               <input
                 value={waiveReason}
                 onChange={(event) => setWaiveReason(event.target.value)}
@@ -238,11 +238,11 @@ export default function BillDetailPage() {
             </button>
           </div>
           {settled ? (
-            <span className="text-[12px] text-mw-ink3" data-testid="bill-waive-settled">
+            <span className="text-[12.5px] text-mw-ink3" data-testid="bill-waive-settled">
               账单已结清，无需减免。
             </span>
           ) : role === 'FINANCE' ? null : (
-            <span className="text-[12px] text-mw-dangerInk" data-testid="bill-waive-locked">
+            <span className="text-[12.5px] text-mw-dangerInk" data-testid="bill-waive-locked">
               收款与减免由财务执行，当前角色是「{roleName(role)}」，到 /login 切换。
             </span>
           )}
@@ -251,7 +251,7 @@ export default function BillDetailPage() {
 
       <SectionCard title="收款记录" testId="bill-collections-card">
         {collections.length === 0 ? (
-          <p className="text-[12px] text-mw-ink3">该账单还没有收款记录。</p>
+          <p className="text-[12.5px] text-mw-ink3">该账单还没有收款记录。</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="mw-table" data-testid="bill-collections-table">

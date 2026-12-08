@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Building2, CheckCheck, DoorOpen, KeyRound, PackageOpen } from 'lucide-react';
 import { ROOM_STATUS_LEGEND, ROOM_STATUS_META, RoomStatusPill } from '@/components/prototype/room-status';
 import {
   Legend,
@@ -52,14 +52,36 @@ export default function RoomsOverviewPage() {
 
       <SectionCard title="本楼栋房态">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <StatCard label="房间总数" value={formatCount(stats.total)} testId="rooms-total" />
-          <StatCard label="已配完" value={formatCount(stats.cleared)} hint="可租 + 在租" testId="rooms-cleared" />
-          <StatCard label="在租" value={formatCount(stats.occupied)} testId="rooms-occupied" />
-          <StatCard label="可租" value={formatCount(stats.available)} testId="rooms-available" />
+          <StatCard
+            label="房间总数"
+            value={formatCount(stats.total)}
+            testId="rooms-total"
+            icon={<Building2 className="h-4 w-4" />}
+          />
+          <StatCard
+            label="已配完"
+            value={formatCount(stats.cleared)}
+            hint="可租 + 在租"
+            testId="rooms-cleared"
+            icon={<CheckCheck className="h-4 w-4" />}
+          />
+          <StatCard
+            label="在租"
+            value={formatCount(stats.occupied)}
+            testId="rooms-occupied"
+            icon={<KeyRound className="h-4 w-4" />}
+          />
+          <StatCard
+            label="可租"
+            value={formatCount(stats.available)}
+            testId="rooms-available"
+            icon={<DoorOpen className="h-4 w-4" />}
+          />
           <StatCard
             label="未配完"
             value={formatCount(stats.uncleared)}
             testId="rooms-uncleared"
+            icon={<PackageOpen className="h-4 w-4" />}
             className="col-span-2 lg:col-span-1"
           />
         </div>
@@ -95,7 +117,7 @@ export default function RoomsOverviewPage() {
                 type="button"
                 onClick={() => setFloor(row)}
                 data-testid={`floor-${row}`}
-                className={`h-7 w-12 shrink-0 rounded-[6px] text-[11.5px] tabular-nums transition-colors ${
+                className={`h-8 w-12 shrink-0 rounded-[8px] text-[12px] tabular-nums transition-colors ${
                   row === floor
                     ? 'bg-mw-selectedBg font-semibold text-mw-selectedText'
                     : 'text-mw-ink3 hover:bg-mw-surfaceMuted hover:text-mw-ink'
@@ -114,9 +136,10 @@ export default function RoomsOverviewPage() {
                         href={`/rooms/${room.id}`}
                         title={`${room.id} · ${meta.label}`}
                         data-testid={`cell-${room.id}`}
-                        className={`flex h-7 items-center justify-center rounded-[6px] border text-[11px] tabular-nums transition-transform hover:-translate-y-px ${meta.cell}`}
+                        className={`flex h-8 items-center justify-center gap-2 rounded-[8px] border text-[12px] tabular-nums transition-transform hover:-translate-y-px ${meta.cell}`}
                       >
                         {room.unit}
+                        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-45" aria-hidden="true" />
                       </Link>
                     );
                   })}
@@ -128,7 +151,7 @@ export default function RoomsOverviewPage() {
 
       <SectionCard
         title={`${currentBuilding?.name ?? ''} · ${floor} 层`}
-        extra={<span className="text-[11.5px] text-mw-ink3">共 {floorRooms.length} 间</span>}
+        extra={<span className="text-[12px] text-mw-ink3">共 {floorRooms.length} 间</span>}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {floorRooms.map((room) => {
@@ -141,10 +164,10 @@ export default function RoomsOverviewPage() {
                 className="mw-card mw-room-card flex flex-col gap-2 p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="tabular-nums text-[14px] font-semibold text-mw-ink">{room.id}</span>
+                  <span className="tabular-nums text-[14.5px] font-semibold text-mw-ink">{room.id}</span>
                   <RoomStatusPill status={room.status} />
                 </div>
-                <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[12px]">
+                <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[12.5px]">
                   <dt className="text-mw-ink3">户型</dt>
                   <dd className="text-mw-ink">{room.layout}</dd>
                   <dt className="text-mw-ink3">面积</dt>

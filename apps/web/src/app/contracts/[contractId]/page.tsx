@@ -116,7 +116,7 @@ export default function ContractDetailPage() {
         extra={<PendingBadge label="押金定金口径待确认" />}
         testId="contract-signing-card"
       >
-        <p className="mb-3 text-[12px] text-mw-ink2">
+        <p className="mb-3 text-[12.5px] text-mw-ink2">
           实收 = 第一期房租 + 押金 − 定金。收款是独立一步，只允许财务执行，且带幂等键，重复提交会被拦截。
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -131,11 +131,11 @@ export default function ContractDetailPage() {
             登记签约收款
           </button>
           {signingCollected ? (
-            <span className="text-[12px] text-mw-successInk" data-testid="contract-collect-done">
+            <span className="text-[12.5px] text-mw-successInk" data-testid="contract-collect-done">
               签约收款已入账，无需重复操作。
             </span>
           ) : role === 'FINANCE' ? null : (
-            <span className="text-[12px] text-mw-dangerInk" data-testid="contract-collect-locked">
+            <span className="text-[12.5px] text-mw-dangerInk" data-testid="contract-collect-locked">
               收款与减免由财务执行，当前角色是「{roleName(role)}」，到 /login 切换。
             </span>
           )}
@@ -186,7 +186,7 @@ export default function ContractDetailPage() {
                   <td>
                     <Link
                       href={`/bills/${bill.bill.id}`}
-                      className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                      className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                     >
                       账单详情
                     </Link>
@@ -196,7 +196,7 @@ export default function ContractDetailPage() {
             </tbody>
           </table>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-mw-line pt-3 text-[12.5px] text-mw-ink2">
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-4 border-t border-mw-line pt-3 text-[13px] text-mw-ink2">
           <span>
             应收合计 <Money value={view.totalReceivable} />
           </span>
@@ -211,13 +211,13 @@ export default function ContractDetailPage() {
 
       <SectionCard title="备案" testId="contract-filing-card">
         {contract.filingStatus === '已录入' ? (
-          <p className="text-[12.5px] text-mw-successInk" data-testid="contract-filing-done">
+          <p className="text-[13px] text-mw-successInk" data-testid="contract-filing-done">
             备案已录入：{contract.filingNo}
           </p>
         ) : (
           <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1">
-              <span className="text-[11.5px] text-mw-ink3">备案号</span>
+              <span className="text-[12px] text-mw-ink3">备案号</span>
               <input
                 value={filingNo}
                 onChange={(event) => setFilingNo(event.target.value)}
@@ -242,7 +242,7 @@ export default function ContractDetailPage() {
 
       <SectionCard title="收款记录" testId="contract-collections-card">
         {collections.length === 0 ? (
-          <p className="text-[12px] text-mw-ink3">该合同还没有收款记录。</p>
+          <p className="text-[12.5px] text-mw-ink3">该合同还没有收款记录。</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="mw-table" data-testid="contract-collections-table">

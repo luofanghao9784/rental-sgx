@@ -66,9 +66,9 @@ function parseChildrenToOptions(children: React.ReactNode): MwSelectOption[] {
 }
 
 const SIZE_CLASSES: Record<'xs' | 'sm' | 'md', string> = {
-  xs: 'h-[28px] px-2 text-[11.5px] rounded-[4px]',
-  sm: 'h-8 px-2.5 text-[12px] rounded-[6px]',
-  md: 'h-9 px-3 text-[13px] rounded-[6px]',
+  xs: 'h-[28px] px-2 text-[12px] rounded-[4px]',
+  sm: 'h-8 px-2.5 text-[12.5px] rounded-[6px]',
+  md: 'h-9 px-3 text-[13.5px] rounded-[6px]',
 };
 
 export function MwSelect({
@@ -264,7 +264,7 @@ export function MwSelect({
           >
             <div style={{ maxHeight: coords.maxHeight - 12 }} className="space-y-0.5 overflow-y-auto">
               {parsedOptions.length === 0 ? (
-                <div className="px-3 py-2 text-[12px] text-mw-ink3">暂无可选项</div>
+                <div className="px-3 py-2 text-[12.5px] text-mw-ink3">暂无可选项</div>
               ) : (
                 parsedOptions.map((opt, idx) => {
                   const isSelected = opt.value === normalizedValue;
@@ -279,7 +279,7 @@ export function MwSelect({
                       disabled={opt.disabled}
                       onMouseEnter={() => setHighlightIdx(idx)}
                       onClick={() => handleSelect(opt)}
-                      className={`mw-select-option flex w-full items-center justify-between gap-3 rounded-[4px] px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                      className={`mw-select-option flex w-full items-center justify-between gap-3 rounded-[4px] px-2.5 py-1.5 text-left text-[13px] transition-colors ${
                         isSelected
                           ? 'mw-select-option-active'
                           : isHighlighted

@@ -62,7 +62,7 @@ export function QftPagination({
   };
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-mw-line bg-mw-surfaceSubtle px-4 py-2 text-[12px] text-mw-ink2">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-mw-line bg-mw-surfaceSubtle px-4 py-2 text-[12.5px] text-mw-ink2">
       <div className="min-w-0 flex-1 truncate">{leftSummary}</div>
 
       <div className="flex flex-wrap items-center gap-2 tabular-nums">
@@ -113,7 +113,7 @@ export function QftPagination({
                 type="button"
                 onClick={() => onPageChange(item)}
                 aria-current={item === safePage ? 'page' : undefined}
-                className={`h-7 min-w-[28px] rounded-[4px] border px-1.5 text-[12px] font-medium tabular-nums transition-colors ${
+                className={`h-7 min-w-[28px] rounded-[4px] border px-1.5 text-[12.5px] font-medium tabular-nums transition-colors ${
                   item === safePage
                     ? 'border-mw-cobalt bg-mw-cobalt text-white'
                     : 'border-mw-border bg-white text-mw-ink2 hover:border-mw-borderStrong hover:bg-mw-surfaceMuted'
@@ -151,10 +151,10 @@ export function QftPagination({
             value={jumpInput}
             onChange={(e) => setJumpInput(e.target.value)}
             placeholder={String(safePage)}
-            className="mw-input h-7 w-12 px-1.5 text-center text-[12px]"
+            className="mw-input h-7 w-12 px-1.5 text-center text-[12.5px]"
           />
           <span className="text-mw-ink3">页</span>
-          <button type="submit" className="mw-btn mw-btn-secondary h-7 px-2 text-[11.5px]">
+          <button type="submit" className="mw-btn mw-btn-secondary h-7 px-2 text-[12px]">
             确认
           </button>
         </form>

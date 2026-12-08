@@ -188,12 +188,12 @@ export function QftColumnSettingsModal({
         className="w-full max-w-2xl space-y-4 rounded-[12px] bg-white p-5 shadow-xl"
       >
         <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-semibold text-mw-ink">{QFT_COLUMNS_TITLE}</h3>
-          <span className="text-[11.5px] text-mw-ink3" data-testid="qft-frozen-count">
+          <h3 className="text-[15.5px] font-semibold text-mw-ink">{QFT_COLUMNS_TITLE}</h3>
+          <span className="text-[12px] text-mw-ink3" data-testid="qft-frozen-count">
             已冻结 {frozenKeys.length} / {QFT_MAX_FROZEN_COLUMNS} 列
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-3 rounded-[8px] border border-mw-border bg-mw-surfaceSubtle p-3 text-[12px]">
+        <div className="grid grid-cols-2 gap-3 rounded-[8px] border border-mw-border bg-mw-surfaceSubtle p-3 text-[12.5px]">
           <label className="space-y-1">
             <span className="text-mw-ink2">左侧列冻结数量</span>
             <MwSelect
@@ -233,7 +233,7 @@ export function QftColumnSettingsModal({
               <div
                 key={col.key}
                 data-testid={`qft-column-option-${col.key}`}
-                className="flex items-center justify-between rounded-lg border border-mw-border px-3 py-2 text-[12.5px]"
+                className="flex items-center justify-between rounded-lg border border-mw-border px-3 py-2 text-[13px]"
               >
                 <label className="flex min-w-0 cursor-pointer items-center gap-1.5">
                   <input
@@ -250,8 +250,8 @@ export function QftColumnSettingsModal({
           })}
         </div>
         {pendingVisible.length > 0 && (
-          <div className="space-y-1.5 rounded-[8px] border border-mw-warningBorder bg-mw-warningBg p-2.5 text-[12px]">
-            <div className="text-[11px] font-medium text-mw-warningInk">
+          <div className="space-y-1.5 rounded-[8px] border border-mw-warningBorder bg-mw-warningBg p-2.5 text-[12.5px]">
+            <div className="text-[12px] font-medium text-mw-warningInk">
               旧存档列（当前规格未声明，可在此关闭）
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -269,7 +269,7 @@ export function QftColumnSettingsModal({
                       onChange={(e) => updateColumn(col.key, e.target.checked)}
                     />
                     <span className="truncate">{col.label}</span>
-                    <span className="shrink-0 rounded bg-mw-warningBg px-1 py-0 text-[10px] text-mw-warningInk">
+                    <span className="shrink-0 rounded bg-mw-warningBg px-1 py-0 text-[11px] text-mw-warningInk">
                       待采集
                     </span>
                   </label>
@@ -282,7 +282,7 @@ export function QftColumnSettingsModal({
         {saveError && (
           <div
             role="alert"
-            className="rounded-[8px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[11.5px] text-mw-dangerInk"
+            className="rounded-[8px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12px] text-mw-dangerInk"
           >
             {saveError}
           </div>
@@ -291,7 +291,7 @@ export function QftColumnSettingsModal({
           <button
             type="button"
             onClick={onCancel}
-            className="mw-btn-secondary px-3 py-1.5 text-[12px]"
+            className="mw-btn-secondary px-3 py-1.5 text-[12.5px]"
           >
             取消
           </button>
@@ -299,7 +299,7 @@ export function QftColumnSettingsModal({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="mw-btn-primary px-3.5 py-1.5 text-[12px] disabled:opacity-60"
+            className="mw-btn-primary px-3.5 py-1.5 text-[12.5px] disabled:opacity-60"
           >
             保存
           </button>

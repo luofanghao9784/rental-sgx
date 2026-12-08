@@ -149,7 +149,7 @@ export default function TenantNewPage() {
       {error ? (
         <div
           data-testid="tenant-new-error"
-          className="rounded-[8px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[12.5px] text-mw-dangerInk"
+          className="rounded-[8px] border border-mw-dangerBorder bg-mw-dangerBg px-3 py-2 text-[13px] text-mw-dangerInk"
         >
           {error}
         </div>
@@ -308,7 +308,7 @@ export default function TenantNewPage() {
         }
       >
         {cohabitants.length === 0 ? (
-          <p className="text-[12px] text-mw-ink3">
+          <p className="text-[12.5px] text-mw-ink3">
             可以先不填同住人，登记后在「同住人」页补。证件号与承租人或其他同住人重复会被拦截。
           </p>
         ) : (
@@ -387,7 +387,7 @@ export default function TenantNewPage() {
         >
           提交登记
         </button>
-        <span className="text-[12px] text-mw-ink3">
+        <span className="text-[12.5px] text-mw-ink3">
           提交后进入「待初审」，由租赁负责人做现场初审。
         </span>
       </div>
@@ -408,7 +408,7 @@ function Field({
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="flex items-center gap-1.5 text-[11.5px] text-mw-ink3">
+      <span className="flex items-center gap-1.5 text-[12px] text-mw-ink3">
         {label}
         {pending ? <PendingBadge label={pendingLabel} /> : null}
       </span>

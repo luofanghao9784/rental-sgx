@@ -123,7 +123,7 @@ export default function RoomListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="room-filter-total">
+          <span className="ml-auto text-[12.5px] text-mw-ink3" data-testid="room-filter-total">
             命中 {formatCount(filtered.length)} 间
           </span>
         </div>
@@ -183,7 +183,7 @@ export default function RoomListPage() {
                       <td>
                         <Link
                           href={`/rooms/${room.id}`}
-                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                          className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           查看
                         </Link>

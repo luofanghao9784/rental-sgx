@@ -71,7 +71,7 @@ export function HandoverLedgerPanel({
         <input value={handoverDate} onChange={(e) => setHandoverDate(e.target.value)} className="mw-input w-36" aria-label="移交日期" />
         <input value={areaSqm} onChange={(e) => setAreaSqm(e.target.value)} className="mw-input w-32 tabular-nums" aria-label="移交面积" />
         <button type="submit" disabled={saving} data-testid="handover-submit" className="mw-btn mw-btn-primary">{saving ? '提交中...' : '登记移交批次'}</button>
-        {error ? <span role="alert" data-testid="handover-error" className="text-[12px] text-mw-dangerInk">{error}</span> : null}
+        {error ? <span role="alert" data-testid="handover-error" className="text-[12.5px] text-mw-dangerInk">{error}</span> : null}
       </form>
       <div className="mt-4 overflow-x-auto">
         <table className="mw-table" data-testid="handover-batch-table">

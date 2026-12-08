@@ -171,7 +171,7 @@ export default function RoomDetailPage() {
         extra={
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill tone="warning">样稿</StatusPill>
-            <span className="text-[11.5px] text-mw-ink3" data-testid="furnishing-progress">
+            <span className="text-[12px] text-mw-ink3" data-testid="furnishing-progress">
               已配 {configuredCount} / {room.furnishing.length} 项
             </span>
             <button
@@ -193,12 +193,12 @@ export default function RoomDetailPage() {
           </div>
         }
       >
-        <p className="mb-3 text-[12px] text-mw-ink2">
+        <p className="mb-3 text-[12.5px] text-mw-ink2">
           清单来源：<span className="font-medium text-mw-ink">{FURNISHING_LIST_NAME}</span>
           。该清单目前只有样稿，品牌型号为拍板项未给，逐项标「待采集」。
         </p>
         {locked ? (
-          <p className="mb-3 text-[12px] text-mw-dangerInk" data-testid="furnishing-locked">
+          <p className="mb-3 text-[12.5px] text-mw-dangerInk" data-testid="furnishing-locked">
             房间已在租，家具家电清单已随交接单固化，不可修改。
           </p>
         ) : null}
@@ -244,7 +244,7 @@ export default function RoomDetailPage() {
           </table>
         </div>
         {visibleFurnishing.length === 0 ? (
-          <p className="mt-3 text-[12px] text-mw-ink3">没有未配置的家具家电。</p>
+          <p className="mt-3 text-[12.5px] text-mw-ink3">没有未配置的家具家电。</p>
         ) : null}
       </SectionCard>
 
@@ -253,11 +253,11 @@ export default function RoomDetailPage() {
           <div className="flex flex-col gap-3">
             <div className="mw-well flex items-center justify-between gap-3 p-3">
               <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-[13px] font-medium text-mw-ink">
+                <span className="flex items-center gap-1.5 text-[13.5px] font-medium text-mw-ink">
                   <Wifi className="h-3.5 w-3.5 text-mw-ink3" />
                   宽带
                 </span>
-                <span className="text-[12px] text-mw-ink2" data-testid="room-broadband">
+                <span className="text-[12.5px] text-mw-ink2" data-testid="room-broadband">
                   {room.broadband.registered
                     ? `${room.broadband.account}（${room.broadband.registeredAt} 登记）`
                     : '未登记'}
@@ -275,11 +275,11 @@ export default function RoomDetailPage() {
             </div>
             <div className="mw-well flex items-center justify-between gap-3 p-3">
               <div className="flex flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 text-[13px] font-medium text-mw-ink">
+                <span className="flex items-center gap-1.5 text-[13.5px] font-medium text-mw-ink">
                   <Lock className="h-3.5 w-3.5 text-mw-ink3" />
                   门锁
                 </span>
-                <span className="text-[12px] text-mw-ink2" data-testid="room-doorlock">
+                <span className="text-[12.5px] text-mw-ink2" data-testid="room-doorlock">
                   {room.doorLock.enabled
                     ? `${room.doorLock.password}（${room.doorLock.issuedAt} 下发）`
                     : '未下发'}
@@ -303,7 +303,7 @@ export default function RoomDetailPage() {
         ) : (
           <SectionCard title="定价与招租">
           {locked ? (
-            <div className="flex flex-col gap-2 text-[12.5px] text-mw-ink2">
+            <div className="flex flex-col gap-2 text-[13px] text-mw-ink2">
               <p>房间已在租，租金已由合同锁定，不可修改。</p>
               {contract ? (
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
@@ -335,7 +335,7 @@ export default function RoomDetailPage() {
           ) : (
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
-                <span className="text-[11.5px] text-mw-ink3">
+                <span className="text-[12px] text-mw-ink3">
                   月租（元/月）
                   {suggestion ? ` · 建议 ${suggestion}（${room.area} ㎡ × ${room.exampleUnitPrice} 元/㎡）` : ''}
                 </span>
@@ -391,11 +391,11 @@ export default function RoomDetailPage() {
                 )}
               </div>
               {view.blockReason ? (
-                <p className="text-[12px] text-mw-dangerInk" data-testid="room-block-reason">
+                <p className="text-[12.5px] text-mw-dangerInk" data-testid="room-block-reason">
                   {view.blockReason}
                 </p>
               ) : (
-                <p className="flex items-center gap-1.5 text-[12px] text-mw-successInk" data-testid="room-can-list">
+                <p className="flex items-center gap-1.5 text-[12.5px] text-mw-successInk" data-testid="room-can-list">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   房间已配完并定价，可招租。
                 </p>

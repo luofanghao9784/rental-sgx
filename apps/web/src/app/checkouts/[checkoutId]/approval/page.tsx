@@ -89,14 +89,14 @@ export default function CheckoutApprovalPage() {
             </Field>
           </dl>
         ) : (
-          <p className="text-[12.5px] text-mw-successInk" data-testid="approval-all-done">
+          <p className="text-[13px] text-mw-successInk" data-testid="approval-all-done">
             四级审批已全部通过。
           </p>
         )}
 
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-mw-ink3">审批意见</span>
+            <span className="text-[12px] text-mw-ink3">审批意见</span>
             <input
               value={opinion}
               onChange={(event) => setOpinion(event.target.value)}
@@ -116,7 +116,7 @@ export default function CheckoutApprovalPage() {
             通过当前节点
           </button>
           {canAct ? null : (
-            <span className="text-[12px] text-mw-dangerInk" data-testid="approval-locked">
+            <span className="text-[12.5px] text-mw-dangerInk" data-testid="approval-locked">
               {node
                 ? `当前节点「${node.name}」由${roleName(node.role)}执行，当前角色是「${roleName(role)}」，到 /login 切换。`
                 : '没有待签节点。'}
@@ -156,7 +156,7 @@ export default function CheckoutApprovalPage() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-[12px] text-mw-ink2">
+        <p className="mt-3 text-[12.5px] text-mw-ink2">
           审批没走完不可退款：{view.refundBlockedReason ?? '审批已完成，可由财务核对退款。'}
         </p>
       </SectionCard>

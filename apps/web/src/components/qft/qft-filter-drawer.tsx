@@ -53,8 +53,8 @@ function QftFilterDrawerSession<T>({
         }}
       >
         <header className="flex flex-wrap items-center gap-2 border-b border-[var(--mw-border)] px-5 py-3.5">
-          <h2 id={titleId} className="mr-auto text-[15px] font-semibold">{title}</h2>
-          <label className="inline-flex items-center gap-1.5 text-[12px]">
+          <h2 id={titleId} className="mr-auto text-[15.5px] font-semibold">{title}</h2>
+          <label className="inline-flex items-center gap-1.5 text-[12.5px]">
             <input type="checkbox" checked={freezeDraft} onChange={(event) => setFreezeDraft(event.target.checked)} />
             全选条件冻结到列表
           </label>
@@ -65,7 +65,7 @@ function QftFilterDrawerSession<T>({
               setFreezeDraft(false);
               setCleared(true);
             }}
-            className="mw-btn-secondary px-2.5 py-1 text-[12px]"
+            className="mw-btn-secondary px-2.5 py-1 text-[12.5px]"
           >
             清空
           </button>
@@ -73,10 +73,10 @@ function QftFilterDrawerSession<T>({
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-[12px]">{children(draft, setDraft)}</div>
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-[12.5px]">{children(draft, setDraft)}</div>
         <footer className="flex justify-end gap-2 border-t border-[var(--mw-border)] bg-[var(--mw-canvas)] px-5 py-3">
-          <button type="button" onClick={onClose} className="mw-btn-secondary px-4 py-1.5 text-[12px]">取消</button>
-          <button type="submit" className="mw-btn-primary inline-flex items-center gap-1 px-4 py-1.5 text-[12px]">
+          <button type="button" onClick={onClose} className="mw-btn-secondary px-4 py-1.5 text-[12.5px]">取消</button>
+          <button type="submit" className="mw-btn-primary inline-flex items-center gap-1 px-4 py-1.5 text-[12.5px]">
             <Search className="h-3.5 w-3.5" />
             搜索
           </button>

@@ -70,14 +70,14 @@ export function RoomPricingPanel({
       <form onSubmit={handleSubmit} className="mt-3 flex flex-wrap items-end gap-2">
         <input value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} disabled={locked} data-testid="room-unit-price-input" aria-label="单价（元/㎡/月）" className="mw-input w-36 tabular-nums" />
         <input value={reason} onChange={(e) => setReason(e.target.value)} disabled={locked} aria-label="定价说明" className="mw-input w-48" />
-        <span className="text-[12.5px] text-mw-ink2" data-testid="room-pricing-preview-rent">试算月租：<Money value={validation.monthlyRent} /></span>
+        <span className="text-[13px] text-mw-ink2" data-testid="room-pricing-preview-rent">试算月租：<Money value={validation.monthlyRent} /></span>
         <button type="submit" disabled={locked || !detail.readiness || !validation.passed || saving} data-testid="room-pricing-submit" className="mw-btn mw-btn-primary">
           {saving ? '提交中...' : '确认定价'}
         </button>
       </form>
-      {!detail.readiness ? <p className="mt-2 text-[12px] text-mw-dangerInk">家具家电未配完，不可定价</p> : null}
-      {validation.violations.map((v) => <p key={v.code} className="mt-1 text-[12px] text-mw-dangerInk" data-testid={`pricing-violation-${v.code}`}>{v.message}</p>)}
-      {error ? <p className="mt-1 text-[12px] text-mw-dangerInk">{error}</p> : null}
+      {!detail.readiness ? <p className="mt-2 text-[12.5px] text-mw-dangerInk">家具家电未配完，不可定价</p> : null}
+      {validation.violations.map((v) => <p key={v.code} className="mt-1 text-[12.5px] text-mw-dangerInk" data-testid={`pricing-violation-${v.code}`}>{v.message}</p>)}
+      {error ? <p className="mt-1 text-[12.5px] text-mw-dangerInk">{error}</p> : null}
     </SectionCard>
   );
 }

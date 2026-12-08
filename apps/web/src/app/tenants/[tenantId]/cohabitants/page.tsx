@@ -161,7 +161,7 @@ export default function TenantCohabitantsPage() {
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-mw-ink3">姓名</span>
+            <span className="text-[12px] text-mw-ink3">姓名</span>
             <input
               value={draft.name}
               onChange={(event) => setDraft((previous) => ({ ...previous, name: event.target.value }))}
@@ -171,7 +171,7 @@ export default function TenantCohabitantsPage() {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-mw-ink3">证件号（18 位）</span>
+            <span className="text-[12px] text-mw-ink3">证件号（18 位）</span>
             <input
               value={draft.idCard}
               onChange={(event) => setDraft((previous) => ({ ...previous, idCard: event.target.value }))}
@@ -181,7 +181,7 @@ export default function TenantCohabitantsPage() {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-mw-ink3">手机号（11 位）</span>
+            <span className="text-[12px] text-mw-ink3">手机号（11 位）</span>
             <input
               value={draft.phone}
               onChange={(event) => setDraft((previous) => ({ ...previous, phone: event.target.value }))}
@@ -191,7 +191,7 @@ export default function TenantCohabitantsPage() {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] text-mw-ink3">与承租人关系</span>
+            <span className="text-[12px] text-mw-ink3">与承租人关系</span>
             <input
               value={draft.relation}
               onChange={(event) => setDraft((previous) => ({ ...previous, relation: event.target.value }))}
@@ -211,7 +211,7 @@ export default function TenantCohabitantsPage() {
             <Plus className="h-3.5 w-3.5" />
             添加同住人
           </button>
-          <span className="text-[12px] text-mw-ink3">重复证件号会被直接拦截，不会落库。</span>
+          <span className="text-[12.5px] text-mw-ink3">重复证件号会被直接拦截，不会落库。</span>
         </div>
       </SectionCard>
     </div>

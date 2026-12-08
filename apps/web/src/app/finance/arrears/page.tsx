@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { Banknote, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Banknote, ReceiptText, ShieldAlert } from 'lucide-react';
 import { EmptyState, Money, PageHeader, StatCard, StatusPill } from '@/components/prototype/ui';
 import { formatCount } from '@/prototype/format';
 import { OVERDUE_TERMINABLE_AFTER_DAYS, sumAmounts } from '@/prototype/rules';
@@ -36,14 +36,33 @@ export default function ArrearsPage() {
       />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="逾期账单" value={formatCount(overdue.length)} hint="按逾期天数倒序" testId="arrears-total" />
-        <StatCard label="逾期欠款合计" value={<Money value={debtTotal} />} hint="应收 − 已收 − 已减免" testId="arrears-debt" />
-        <StatCard label="违约金合计" value={<Money value={lateFeeTotal} />} hint="月租 × 2% × 逾期天数" testId="arrears-late-fee" />
+        <StatCard
+          label="逾期账单"
+          value={formatCount(overdue.length)}
+          hint="按逾期天数倒序"
+          testId="arrears-total"
+          icon={<ReceiptText className="h-4 w-4" />}
+        />
+        <StatCard
+          label="逾期欠款合计"
+          value={<Money value={debtTotal} />}
+          hint="应收 − 已收 − 已减免"
+          testId="arrears-debt"
+          icon={<Banknote className="h-4 w-4" />}
+        />
+        <StatCard
+          label="违约金合计"
+          value={<Money value={lateFeeTotal} />}
+          hint="月租 × 2% × 逾期天数"
+          testId="arrears-late-fee"
+          icon={<AlertTriangle className="h-4 w-4" />}
+        />
         <StatCard
           label="可解约账单"
           value={formatCount(terminableCount)}
           hint={`逾期满 ${OVERDUE_TERMINABLE_AFTER_DAYS} 天`}
           testId="arrears-terminable"
+          icon={<ShieldAlert className="h-4 w-4" />}
         />
       </div>
 
@@ -76,7 +95,7 @@ export default function ArrearsPage() {
                     <td>
                       <Link
                         href={`/contracts/${view.bill.contractId}`}
-                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                        className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {view.bill.contractId}
                       </Link>
@@ -107,14 +126,14 @@ export default function ArrearsPage() {
                       <div className="flex items-center gap-2">
                         <Link
                           href={`/bills/${view.bill.id}/collect`}
-                          className="inline-flex items-center gap-1 text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                          className="inline-flex items-center gap-1 text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           <Banknote className="h-3.5 w-3.5" />
                           收款
                         </Link>
                         <Link
                           href={`/bills/${view.bill.id}`}
-                          className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                          className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                         >
                           详情
                         </Link>

@@ -158,7 +158,7 @@ export default function DashboardPage() {
         </div>
 
         <div className="mt-4 rounded-mw-md border border-mw-line bg-mw-surfaceSubtle p-3.5">
-          <div className="flex items-center justify-between text-[11.5px] text-mw-ink3">
+          <div className="flex items-center justify-between text-[12px] text-mw-ink3">
             <span>房间结构</span>
             <span className="tabular-nums">共 {formatCount(stats.total)} 间</span>
           </div>
@@ -171,7 +171,7 @@ export default function DashboardPage() {
             <div className="mw-meter-segment bg-mw-success" style={{ width: share(stats.available) }} />
             <div className="mw-meter-segment bg-mw-ink4" style={{ width: share(stats.uncleared) }} />
           </div>
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11.5px] text-mw-ink2">
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[12px] text-mw-ink2">
             <span className="flex items-center gap-1.5">
               <span className="mw-legend-dot bg-mw-cobalt" />
               在租 <span className="tabular-nums">{stats.occupied}</span>
@@ -206,8 +206,13 @@ export default function DashboardPage() {
       </SectionCard>
 
       <SectionCard title="项目口径">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="项目" value={dataset.project.name} hint={dataset.project.city} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <StatCard
+            label="项目"
+            value={dataset.project.name}
+            hint={dataset.project.city}
+            className="sm:col-span-1"
+          />
           <StatCard
             label="委托协议建筑面积"
             value={formatArea(dataset.project.contractedArea)}
@@ -215,16 +220,15 @@ export default function DashboardPage() {
           />
           <StatCard
             label="首批单价区间"
-            value={`${formatUnitPrice(dataset.project.firstBatchPriceLow)} ~ ${formatUnitPrice(
-              dataset.project.firstBatchPriceHigh,
-            )}`}
+            value={
+              <span className="text-[19px] leading-[34px]">
+                {formatUnitPrice(dataset.project.firstBatchPriceLow).replace(' 元/㎡/月', '')} ~{' '}
+                {formatUnitPrice(dataset.project.firstBatchPriceHigh).replace(' 元/㎡/月', '')}
+              </span>
+            }
+            hint="元/㎡/月 · 首批挂牌区间"
           />
-          <StatCard
-            label="供电局电价"
-            value="—"
-            hint="拍板项 P-4 未给"
-            pending
-          />
+          <StatCard label="供电局电价" value="—" hint="拍板项 P-4 未给" pending />
         </div>
       </SectionCard>
 
@@ -255,7 +259,7 @@ export default function DashboardPage() {
 
       <SectionCard
         title="五条关键流程"
-        extra={<span className="text-[11.5px] text-mw-ink3">点卡片进入对应模块</span>}
+        extra={<span className="text-[12px] text-mw-ink3">点卡片进入对应模块</span>}
       >
         <div className="grid gap-3 lg:grid-cols-2">
           {FLOWS.map((flow) => (
@@ -265,20 +269,20 @@ export default function DashboardPage() {
               className="mw-card mw-card-interactive group flex flex-col gap-3 p-4"
             >
               <div className="flex items-center gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-mw-md bg-mw-selectedBg text-[13px] font-semibold text-mw-selectedText">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-mw-md bg-mw-selectedBg text-[13.5px] font-semibold text-mw-selectedText">
                   {flow.key}
                 </span>
-                <h3 className="min-w-0 flex-1 text-[13.5px] font-semibold leading-5 text-mw-ink">
+                <h3 className="min-w-0 flex-1 text-[14px] font-semibold leading-5 text-mw-ink">
                   {flow.title}
                 </h3>
                 <ArrowRight className="h-4 w-4 shrink-0 text-mw-ink4 transition-colors group-hover:text-mw-cobalt" />
               </div>
-              <ol className="flex list-decimal flex-col gap-1 pl-4 text-[12px] leading-5 text-mw-ink2">
+              <ol className="flex list-decimal flex-col gap-1 pl-4 text-[12.5px] leading-5 text-mw-ink2">
                 {flow.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
               </ol>
-              <span className="mt-auto pt-1 text-[12px] font-medium text-mw-cobalt">
+              <span className="mt-auto pt-1 text-[12.5px] font-medium text-mw-cobalt">
                 {flow.entryLabel}
               </span>
             </Link>
@@ -287,7 +291,7 @@ export default function DashboardPage() {
       </SectionCard>
 
       <SectionCard title="本轮灰置入口">
-        <p className="mb-3 text-[12.5px] leading-5 text-mw-ink2">
+        <p className="mb-3 text-[13px] leading-5 text-mw-ink2">
           以下入口在左侧导航里已置灰，本轮不做内容，M1 交付阶段补齐。
         </p>
         <div className="flex flex-wrap gap-2">

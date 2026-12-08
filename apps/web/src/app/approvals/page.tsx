@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { ClipboardCheck } from 'lucide-react';
+import { ClipboardCheck, FileClock, UserCog } from 'lucide-react';
 import {
   ApprovalNodePill,
   CheckoutStatusPill,
@@ -47,24 +47,27 @@ export default function ApprovalCenterPage() {
           value={roleName(role)}
           hint="到 /login 切换角色后刷新待签列表"
           testId="approval-role"
+          icon={<UserCog className="h-4 w-4" />}
         />
         <StatCard
           label="待我审批"
           value={mine.length}
           hint="当前节点正好由当前角色负责"
           testId="approval-mine-count"
+          icon={<ClipboardCheck className="h-4 w-4" />}
         />
         <StatCard
           label="审批中退租单"
           value={pending.length}
           hint="审批没走完不可退款"
           testId="approval-pending-count"
+          icon={<FileClock className="h-4 w-4" />}
         />
       </div>
 
       <div className="mw-card flex flex-col">
         <div className="border-b border-mw-line p-3">
-          <h2 className="text-[14px] font-semibold text-mw-ink">退租审批列表</h2>
+          <h2 className="text-[14.5px] font-semibold text-mw-ink">退租审批列表</h2>
         </div>
 
         {rows.length === 0 ? (
@@ -107,7 +110,7 @@ export default function ApprovalCenterPage() {
                           testId={`approval-row-node-${checkout.id}`}
                         />
                       ) : (
-                        <span className="text-[12px] text-mw-ink3">全部通过</span>
+                        <span className="text-[12.5px] text-mw-ink3">全部通过</span>
                       )}
                     </td>
                     <td className="text-right">
@@ -122,13 +125,13 @@ export default function ApprovalCenterPage() {
                           可签
                         </StatusPill>
                       ) : (
-                        <span className="text-[12px] text-mw-ink3">—</span>
+                        <span className="text-[12.5px] text-mw-ink3">—</span>
                       )}
                     </td>
                     <td>
                       <Link
                         href={`/checkouts/${checkout.id}/approval`}
-                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                        className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         去审批
                       </Link>

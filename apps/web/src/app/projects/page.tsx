@@ -97,7 +97,7 @@ export default function ProjectsPage() {
         prototypeMode={isPrototypeMode()}
       />
 
-      <SectionCard title="楼栋" extra={<span className="text-[11.5px] text-mw-ink3">建档楼栋 {project.buildingCount} 栋</span>}>
+      <SectionCard title="楼栋" extra={<span className="text-[12px] text-mw-ink3">建档楼栋 {project.buildingCount} 栋</span>}>
         <div className="grid gap-3 lg:grid-cols-3">
           {buildings.map((building) => {
             const buildingRooms = rooms.filter((room) => room.buildingId === building.id);
@@ -109,7 +109,7 @@ export default function ProjectsPage() {
                 className={`mw-well flex flex-col gap-2 p-3.5 ${building.archived ? 'opacity-70' : ''}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[13.5px] font-semibold text-mw-ink">
+                  <span className="flex items-center gap-1.5 text-[14px] font-semibold text-mw-ink">
                     <Building2 className="h-4 w-4 text-mw-ink3" />
                     {building.name}
                   </span>
@@ -120,11 +120,11 @@ export default function ProjectsPage() {
                   )}
                 </div>
                 {building.archived ? (
-                  <p className="text-[12px] text-mw-ink2">
+                  <p className="text-[12.5px] text-mw-ink2">
                     E2 栋 240 套本轮不建档，只在项目页提示，不进入房态总览与房源档案。
                   </p>
                 ) : (
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
                     <dt className="text-mw-ink3">楼层</dt>
                     <dd className="tabular-nums text-mw-ink">{building.floors} 层</dd>
                     <dt className="text-mw-ink3">每层房间</dt>

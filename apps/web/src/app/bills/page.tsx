@@ -89,7 +89,7 @@ export default function BillListPage() {
               setPage(1);
             }}
           />
-          <span className="ml-auto text-[12px] text-mw-ink3" data-testid="bill-filter-total">
+          <span className="ml-auto text-[12.5px] text-mw-ink3" data-testid="bill-filter-total">
             命中 {formatCount(filtered.length)} 张
           </span>
         </div>
@@ -125,7 +125,7 @@ export default function BillListPage() {
                     <td>
                       <Link
                         href={`/contracts/${view.bill.contractId}`}
-                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                        className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         {view.bill.contractId}
                       </Link>
@@ -153,7 +153,7 @@ export default function BillListPage() {
                     <td>
                       <Link
                         href={`/bills/${view.bill.id}`}
-                        className="text-[12px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
+                        className="text-[12.5px] font-medium text-mw-cobalt hover:text-mw-cobaltHover"
                       >
                         查看
                       </Link>
