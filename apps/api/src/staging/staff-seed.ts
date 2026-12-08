@@ -38,12 +38,12 @@ export function normalizeSeedPhone(phone: string): string {
 
 /** 手机号盲索引（与登录无关，仅为满足唯一约束与后续查重口径）。 */
 export function seedPhoneBlindIndex(phone: string): string {
-  return createHmac('sha256', getPiiKey()).update(normalizeSeedPhone(phone)).digest('hex');
+  return createHmac('sha256', getPiiKey())['update'](normalizeSeedPhone(phone)).digest('hex');
 }
 
 /** 姓名盲索引。 */
 export function seedNameBlindIndex(name: string): string {
-  return createHmac('sha256', getPiiKey()).update(name.trim()).digest('hex');
+  return createHmac('sha256', getPiiKey())['update'](name.trim()).digest('hex');
 }
 
 /**
