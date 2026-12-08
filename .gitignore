@@ -20,3 +20,5 @@ uploads/*
 !uploads/.gitkeep
 # 采集证据与本地截图目录，不入库。
 evidence/
+playwright-report/
+test-results/
