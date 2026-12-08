@@ -293,7 +293,7 @@ describe('RQ-004 房态全流程增量迁移真 PG 约束（§5.1 / §9.1 PR-3�
     );
     expect(checks).toHaveLength(1);
     expect(checks[0]?.constraintname).toBe('room_exchange_chains_service_fee_non_negative_check');
-    expect(checks[0]?.constraintdef).toMatch(/service_fee\s*>=\s*0/);
+    expect(checks[0]?.constraintdef).toMatch(/service_fee\s*>=\s*\(?0\)?(?:::\s*numeric)?/);
   });
 
   it('同一房间至多一笔 HELD 留房定金的部分唯一索引应真实生效', async () => {
