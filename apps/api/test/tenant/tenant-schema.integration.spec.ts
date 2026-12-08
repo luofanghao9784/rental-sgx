@@ -42,12 +42,13 @@ interface IndexRow {
 }
 
 const expectPrismaError = async (promise: Promise<unknown>, code: string): Promise<void> => {
-  let caught: unknown;
-  try {
-    await promise;
-  } catch (error) {
-    caught = error;
-  }
+  const caught = await promise.then(
+    () => {
+      expect.unreachable("预期 Prisma 写入被拒绝，但实际成功");
+      return null;
+    },
+    (error: unknown) => error,
+  );
   expect(caught).toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
   expect((caught as Prisma.PrismaClientKnownRequestError).code).toBe(code);
 };
