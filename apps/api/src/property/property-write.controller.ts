@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
@@ -59,4 +59,10 @@ export class PropertyWriteController {
     return this.service.replaceFurnitureItems(roomId, furnitureItemsReplaceSchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 
+  @Get('rooms/:roomId/readiness')
+  @RequirePermission('room:read')
+  @ProjectScopeSource({ kind: 'ROOM', from: 'params', key: 'roomId' })
+  async getRoomReadiness(@Param('roomId') roomId: string) {
+    return this.service.getRoomReadiness(roomId);
+  }
 }

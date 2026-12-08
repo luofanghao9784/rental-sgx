@@ -70,6 +70,14 @@ export interface FurnitureItemsPayload {
   version: number;
 }
 
+// RQ-002 §6.2 GET /rooms/:roomId/readiness：配完预检只读投影，blockReason 为 FURNITURE_LIST_EMPTY / ROOM_NOT_READY / null。
+export interface RoomReadinessPayload {
+  roomId: string;
+  readiness: boolean;
+  missingCount: number;
+  blockReason: string | null;
+}
+
 // RQ-002 §7 AC-2：空清单/数量非法/参考价值为负属参数错误 400；重名、在租锁定、缺项不可招租属冲突 409。
 const FURNITURE_CONFLICT_CODES: ReadonlySet<string> = new Set([
   PROPERTY_RULE_ERROR_CODES.FURNITURE_ITEM_DUPLICATED,
@@ -145,7 +153,7 @@ export class PropertyWriteService {
   private readonly lockPort: PgAdvisoryLockAdapter<Prisma.TransactionClient>;
 
   constructor(
-    prisma: PrismaService,
+    private readonly prisma: PrismaService,
     private readonly readService: PropertyReadService,
     @Inject(PROPERTY_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
     private readonly auditWriter: AuditLogWriter,
@@ -413,4 +421,20 @@ export class PropertyWriteService {
     return assertIdempotentResult(result, expectedFingerprint);
   }
 
+  /** RQ-002 §6.2：按当前清单复算配完准入，供招租/定价/签约入口置灰（只读，不改变任何状态）。 */
+  async getRoomReadiness(roomId: string): Promise<RoomReadinessPayload> {
+    const room = await this.prisma.room.findUnique({
+      where: { id: roomId },
+      select: {
+        id: true,
+        furnitureItems: {
+          select: { name: true, category: true, quantity: true, brandModel: true, status: true, referenceValue: true },
+          orderBy: { updatedAt: 'asc' },
+        },
+      },
+    });
+    if (!room) throw new DomainHttpException(404, 'ROOM_NOT_FOUND', '房间不存在');
+    const evaluation = evaluateFurnitureReadiness({ items: room.furnitureItems });
+    return { roomId, readiness: evaluation.ready, missingCount: evaluation.missingCount, blockReason: evaluation.errorCode };
+  }
 }
