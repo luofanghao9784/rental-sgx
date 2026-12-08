@@ -6,6 +6,7 @@ import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { verifyAuthJwt } from './auth-crypto';
 import { ACCESS_TOKEN_AUDIENCE, ALLOW_REVOKED_SESSION_KEY, IS_PUBLIC_KEY, type InternalActorContext } from './auth.constants';
+import { permissionsForRoles } from './permission-matrix';
 
 export type AuthenticatedRequest = FastifyRequest & { actor?: InternalActorContext };
 
@@ -29,11 +30,11 @@ export class InternalAuthGuard implements CanActivate {
     if (!allowRevoked && (session.status !== 'ACTIVE' || session.staff.status !== 'ACTIVE' || session.staff.tokenVersion !== claims.tv)) {
       throw new DomainHttpException(401, 'AUTH_SESSION_REVOKED', '会话已失效，请重新登录');
     }
+    const roles = session.staff.roleBindings.map((r) => r.roleCode);
     req.actor = {
-      actorType: 'INTERNAL_STAFF', staffId: session.staff.id, sessionId: session.id,
-      roles: session.staff.roleBindings.map((r) => r.roleCode),
+      actorType: 'INTERNAL_STAFF', staffId: session.staff.id, sessionId: session.id, roles,
       projectScope: { mode: session.staff.dataScopeMode, projectIds: session.staff.projectScopes.map((p) => p.projectId) },
-      permissions: [],
+      permissions: permissionsForRoles(roles),
     };
     return true;
   }
