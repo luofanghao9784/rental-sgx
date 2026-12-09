@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AccrueLateFeeBodySchema,
   BillSummarySchema,
+  BillWaiverResponseSchema,
   CollectBillBodySchema,
   CollectionSummarySchema,
   GenerateBillsBodySchema,
   GenerateBillsResponseSchema,
+  LateFeeAccrueResponseSchema,
   SigningCollectionBodySchema,
   SigningCollectionResponseSchema,
+  WaiveBillBodySchema,
 } from '../../src/billing/billing.schemas';
 
 const BILL_SAMPLE = {
@@ -120,5 +124,29 @@ describe('RQ-008 账期出账 HTTP 契约（Zod）', () => {
     expect(parsed.bills).toHaveLength(1);
     expect(GenerateBillsResponseSchema.safeParse({ bills: [BILL_SAMPLE], generated: 'yes' }).success).toBe(false);
     expect(GenerateBillsResponseSchema.safeParse({ bills: [{ ...BILL_SAMPLE, billNo: '' }], generated: false }).success).toBe(false);
+  });
+
+  it('逾期违约金加行请求/响应契约：asOfDate 可选 YYYY-MM-DD、expectedVersion 必填', () => {
+    expect(AccrueLateFeeBodySchema.parse({ expectedVersion: 0 })).toEqual({ expectedVersion: 0 });
+    expect(AccrueLateFeeBodySchema.parse({ asOfDate: '2026-12-08', expectedVersion: 1 }).asOfDate).toBe('2026-12-08');
+    expect(AccrueLateFeeBodySchema.safeParse({ asOfDate: '2026/12/08', expectedVersion: 0 }).success).toBe(false);
+    expect(AccrueLateFeeBodySchema.safeParse({ expectedVersion: -1 }).success).toBe(false);
+    expect(AccrueLateFeeBodySchema.safeParse({ expectedVersion: 0, extra: 1 }).success).toBe(false);
+    const sample = { billId: BILL_SAMPLE.billId, overdueDays: 5, accruedAmount: '120.00', addedLine: true, receivableAmount: '3720.00', currentDebt: '3720.00', terminable: false, version: 1 };
+    expect(LateFeeAccrueResponseSchema.parse(sample).accruedAmount).toBe('120.00');
+    expect(LateFeeAccrueResponseSchema.safeParse({ ...sample, overdueDays: -1 }).success).toBe(false);
+    expect(LateFeeAccrueResponseSchema.safeParse({ ...sample, accruedAmount: 120 }).success).toBe(false);
+  });
+
+  it('减免请求/响应契约：金额十进制字符串、原因必填、减免结果为字符串与状态枚举', () => {
+    expect(WaiveBillBodySchema.parse({ amount: '120.00', reason: '测试-勿用-减免', expectedVersion: 0 })).toMatchObject({ amount: '120.00' });
+    expect(WaiveBillBodySchema.safeParse({ amount: 120, reason: '测试-勿用', expectedVersion: 0 }).success).toBe(false);
+    expect(WaiveBillBodySchema.safeParse({ amount: '-1.00', reason: '测试-勿用', expectedVersion: 0 }).success).toBe(false);
+    expect(WaiveBillBodySchema.safeParse({ amount: '1.001', reason: '测试-勿用', expectedVersion: 0 }).success).toBe(false);
+    expect(WaiveBillBodySchema.safeParse({ amount: '1.00', reason: '   ', expectedVersion: 0 }).success).toBe(false);
+    const sample = { waiverId: BILL_SAMPLE.billId, billId: BILL_SAMPLE.billId, amount: '120.00', waivedAmount: '120.00', remainingDebt: '3600.00', settled: false, status: 'PARTIAL', version: 1 };
+    expect(BillWaiverResponseSchema.parse(sample).remainingDebt).toBe('3600.00');
+    expect(BillWaiverResponseSchema.safeParse({ ...sample, status: 'SETTLED' }).success).toBe(false);
+    expect(BillWaiverResponseSchema.safeParse({ ...sample, waivedAmount: 120 }).success).toBe(false);
   });
 });
