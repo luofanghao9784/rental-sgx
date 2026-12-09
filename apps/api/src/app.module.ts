@@ -13,11 +13,12 @@ import { NotificationModule } from './notification/notification.module';
 import { PricingModule } from './pricing/pricing.module';
 import { PropertyModule } from './property/property.module';
 import { RoomLifecycleModule } from './room-lifecycle/room-lifecycle.module';
+import { SmartMeterModule } from './smart-meter/smart-meter.module';
 import { TenantModule } from './tenant/tenant.module';
 import { WorkOrderModule } from './work-order/work-order.module';
 
 @Module({
-  imports: [AuditModule.forRoot(), AuthModule.forRoot(), BillingModule.forRoot(), CheckoutModule.forRoot(), ContractsModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PricingModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot(), WorkOrderModule.forRoot()],
+  imports: [AuditModule.forRoot(), AuthModule.forRoot(), BillingModule.forRoot(), CheckoutModule.forRoot(), ContractsModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PricingModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot(), WorkOrderModule.forRoot(), SmartMeterModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
