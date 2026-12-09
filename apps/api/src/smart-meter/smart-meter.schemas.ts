@@ -49,3 +49,15 @@ export const meterPowerControlSchema = z
   .strict();
 
 export type MeterPowerControlInput = z.infer<typeof meterPowerControlSchema>;
+/**
+ * POST /api/v1/smart-meters/:meterId/simulate-reading 请求体（Spec §6.2）。
+ * 仅 SIMULATED_STUB 网关可用；读数回退由领域规则抛 METER_READING_REGRESSION -> 400。
+ */
+export const meterSimulateReadingSchema = z
+  .object({
+    currReadingKwh: decimalRateSchema,
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数'),
+  })
+  .strict();
+
+export type MeterSimulateReadingInput = z.infer<typeof meterSimulateReadingSchema>;

@@ -7,9 +7,10 @@ import { extractIdempotencyKey } from '../common/concurrency';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
 import { MeterPowerService } from './meter-power.service';
+import { MeterReadingService } from './meter-reading.service';
 import { MeterRechargeService } from './meter-recharge.service';
 import { MeterTariffService } from './meter-tariff.service';
-import { meterPowerControlSchema, meterRechargeSchema, meterTariffUpdateSchema } from './smart-meter.schemas';
+import { meterPowerControlSchema, meterRechargeSchema, meterSimulateReadingSchema, meterTariffUpdateSchema } from './smart-meter.schemas';
 import { SmartMeterReadService } from './smart-meter-read.service';
 
 type SharedReadRequest = FastifyRequest & { actor?: UnifiedActorContext };
@@ -21,6 +22,7 @@ export class SmartMeterController {
     private readonly tariffService: MeterTariffService,
     private readonly rechargeService: MeterRechargeService,
     private readonly powerService: MeterPowerService,
+    private readonly readingService: MeterReadingService,
   ) {}
 
   /**
@@ -71,5 +73,16 @@ export class SmartMeterController {
     const input = meterPowerControlSchema.parse(body);
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.powerService.controlPower(meterId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
+  }
+
+  /** RQ-009 §6.2 POST /smart-meters/:meterId/simulate-reading：模拟桩读数扣费（权限待签字 -> 403）。 */
+  @Post('smart-meters/:meterId/simulate-reading')
+  @HttpCode(200)
+  @UseGuards(InternalAuthGuard, RbacPermissionGuard)
+  @RequirePermission('smart_meter:simulate_reading')
+  simulateMeterReading(@Param('meterId') meterId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const input = meterSimulateReadingSchema.parse(body);
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.readingService.simulateReading(meterId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
   }
 }
