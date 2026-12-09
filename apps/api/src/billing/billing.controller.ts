@@ -6,7 +6,7 @@ import { RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { CollectBillBodySchema, GenerateBillsBodySchema } from './billing.schemas';
+import { CollectBillBodySchema, GenerateBillsBodySchema, SigningCollectionBodySchema } from './billing.schemas';
 import { BillingService, type BillingActor } from './billing.service';
 
 function resolveRequestId(request: FastifyRequest): string {
@@ -41,6 +41,19 @@ export class InternalBillingController {
   @RequirePermission('billing:read')
   listBills(@Param('contractId') contractId: string, @Req() request: FastifyRequest) {
     return this.billing.listBills(UuidSchema.parse(contractId), requireBillingActor(request));
+  }
+
+  @Post('contracts/:contractId/signing-collections')
+  @HttpCode(201)
+  @RequirePermission('billing:collect')
+  createSigningCollections(@Param('contractId') contractId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = SigningCollectionBodySchema.parse(body);
+    return this.billing.createSigningCollections(UuidSchema.parse(contractId), {
+      actor: requireBillingActor(request),
+      body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers),
+      requestId: resolveRequestId(request),
+    });
   }
 
   @Post('bills/:billId/collections')

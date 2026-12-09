@@ -58,6 +58,24 @@ export const CollectionSummarySchema = z.object({
 });
 export type CollectionSummaryContract = z.infer<typeof CollectionSummarySchema>;
 
+/** POST /api/v1/contracts/:contractId/signing-collections 请求体（RQ-008 §6.1，签约首日合并收款）。 */
+export const SigningCollectionBodySchema = z
+  .object({
+    amount: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, '金额必须为十进制字符串'),
+    collectionChannel: z.enum(['CORPORATE_TRANSFER', 'ONLINE_PAYMENT', 'CORPORATE_QR']),
+    expectedContractVersion: z.number().int().nonnegative(),
+    expectedBillVersions: z.array(z.object({ billId: z.string().uuid(), expectedVersion: z.number().int().nonnegative() }).strict()).min(1).max(20),
+  })
+  .strict();
+export type SigningCollectionBody = z.infer<typeof SigningCollectionBodySchema>;
+
+export const SigningCollectionResponseSchema = z.object({
+  contractId: z.string().uuid(),
+  totalAmount: z.string().min(1),
+  collections: z.array(CollectionSummarySchema),
+});
+export type SigningCollectionResponse = z.infer<typeof SigningCollectionResponseSchema>;
+
 export const GenerateBillsResponseSchema = z.object({
   bills: z.array(BillSummarySchema),
   generated: z.boolean(),
