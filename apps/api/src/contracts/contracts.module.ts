@@ -1,0 +1,27 @@
+import { DynamicModule, Module } from '@nestjs/common';
+import { CLOCK_PORT, SystemClock, type ClockPort } from '@sgx/domain-rules/clock';
+import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { PrismaService } from '../common/prisma.service';
+import { ContractController } from './contract.controller';
+import { ContractParamsService } from './contract-params.service';
+
+export interface ContractsModuleOptions {
+  clock?: ClockPort;
+}
+
+/** RQ-006 合同模块：参数化签约、住建/公安备案与生命周期（写服务在后续堆叠层注入）。 */
+@Module({})
+export class ContractsModule {
+  static forRoot(options: ContractsModuleOptions = {}): DynamicModule {
+    return {
+      module: ContractsModule,
+      controllers: [ContractController],
+      providers: [
+        PrismaService,
+        InternalAuthGuard,
+        ContractParamsService,
+        { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
+      ],
+    };
+  }
+}

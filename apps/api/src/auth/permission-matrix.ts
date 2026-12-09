@@ -105,6 +105,17 @@ export const TBD_CHECKOUT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = 
   row('checkout:settle', '#18', [ALLOW, ALLOW, PENDING, PENDING]),
 ];
 
+/**
+ * RQ-006 §3.2 合同与备案待签字扩展层：contract:read 只读允许 LEASING/FINANCE，
+ * 住建/公安备案三类写操作仅 LEASING 允许、FINANCE 拒绝、其余角色保持 PENDING（fail-closed 403），均绑定项目范围。
+ */
+export const TBD_CONTRACT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('contract:read', '#13', [ALLOW, ALLOW, PENDING, PENDING]),
+  row('contract:housing_filing', '#13', [ALLOW, DENY, PENDING, PENDING]),
+  row('contract:housing_filing_export', '#13', [ALLOW, DENY, PENDING, PENDING]),
+  row('contract:police_filing', '#13', [ALLOW, DENY, PENDING, PENDING]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
@@ -112,8 +123,14 @@ export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [..
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
-/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
-const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...RUNTIME_PERMISSION_MATRIX, ...TBD_TENANT_PERMISSION_MATRIX, ...TBD_REPAIR_PERMISSION_MATRIX, ...TBD_CHECKOUT_PERMISSION_MATRIX];
+/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle / RQ-006 contract:* 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
+const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  ...RUNTIME_PERMISSION_MATRIX,
+  ...TBD_TENANT_PERMISSION_MATRIX,
+  ...TBD_REPAIR_PERMISSION_MATRIX,
+  ...TBD_CHECKOUT_PERMISSION_MATRIX,
+  ...TBD_CONTRACT_PERMISSION_MATRIX,
+];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
   return LOOKUP_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
