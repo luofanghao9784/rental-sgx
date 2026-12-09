@@ -87,6 +87,13 @@ describe('退租结算生成接口（真 PG 集成）', () => {
     expect(order.amountPendingConfirm).toBe(true);
     expect(order.refundDeadline?.toISOString().slice(0, 10)).toBe('2026-12-16');
     expect(order.replenishDeadline?.toISOString().slice(0, 10)).toBe('2026-12-14');
+    const approvalNodes = await ctx.prisma.checkoutApprovalNode.findMany({ where: { checkoutId: seed.checkoutId }, orderBy: { nodeOrder: 'asc' } });
+    expect(approvalNodes.map((node) => ({ nodeOrder: node.nodeOrder, roleCode: node.roleCode, status: node.status, version: node.version }))).toEqual([
+      { nodeOrder: 1, roleCode: 'LEASING', status: 'PENDING', version: 0 },
+      { nodeOrder: 2, roleCode: 'BUSINESS_MANAGER', status: 'PENDING', version: 0 },
+      { nodeOrder: 3, roleCode: 'REGIONAL_MANAGER', status: 'PENDING', version: 0 },
+      { nodeOrder: 4, roleCode: 'FINANCE', status: 'PENDING', version: 0 },
+    ]);
     const audit = await ctx.prisma.auditLog.findFirst({ where: { actionCode: 'checkout:settle', resourceId: seed.checkoutId } });
     expect(audit).not.toBeNull();
     if (!audit) throw new Error('缺少结算审计记录');

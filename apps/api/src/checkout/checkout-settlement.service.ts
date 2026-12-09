@@ -25,6 +25,7 @@ import {
   toDbDate,
   toIsoDate,
 } from '../room-lifecycle/room-lifecycle.contract-lifecycle';
+import { buildApprovalNodeRows } from './checkout-approval';
 import { CHECKOUT_IDEMPOTENCY_STORE } from './checkout-write.service';
 import type { CheckoutSettlementBody } from './checkout.schemas';
 interface IdempotentResult<T> { fingerprint: string; value: T }
@@ -140,6 +141,7 @@ export class CheckoutSettlementService {
           },
         });
         assertCasUpdated(bumped.count, input.expectedVersion, '退租单');
+        await client.checkoutApprovalNode.createMany({ data: buildApprovalNodeRows(checkoutId, current.projectId) });
         const payload: CheckoutSettlementPayload = {
           checkoutId, settlementId: settlement.id, checkoutType: current.checkoutType, status: 'IN_APPROVAL',
           currentApprovalNode: 1, version: input.expectedVersion + 1,
