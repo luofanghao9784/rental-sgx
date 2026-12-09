@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { ContractParamsService, type ContractParamsPayload } from './contract-params.service';
 import { ContractParamsWriteService } from './contract-params-write.service';
-import { contractParamsUpdateBodySchema } from './contract.schemas';
+import { ContractWriteService } from './contract-write.service';
+import { contractParamsUpdateBodySchema, createContractBodySchema } from './contract.schemas';
 
 @Controller('api/v1')
 @UseGuards(InternalAuthGuard)
@@ -12,6 +13,7 @@ export class ContractController {
   constructor(
     private readonly contractParamsService: ContractParamsService,
     private readonly contractParamsWriteService: ContractParamsWriteService,
+    private readonly contractWriteService: ContractWriteService,
   ) {}
 
   // RQ-006 §6.1：最新合同参数配置与版本流水；contract:read + 项目范围守卫（跨项目统一 403 AUTH_FORBIDDEN）。
@@ -29,5 +31,14 @@ export class ContractController {
   async updateProjectContractParams(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown): Promise<ContractParamsPayload> {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.contractParamsWriteService.updateProjectContractParams(projectId, contractParamsUpdateBodySchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+
+  // RQ-006 §5.2/§6.1：参数化签约（room+household 双锁、参数快照、扫描件绑定、定金核销、锁价、房态 CHECK_IN、审计）。
+  @Post('projects/:projectId/contracts')
+  @RequirePermission('contract:write')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async createContract(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.contractWriteService.createContract(projectId, createContractBodySchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 }
