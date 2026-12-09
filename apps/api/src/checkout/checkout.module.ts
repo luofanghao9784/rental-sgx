@@ -9,6 +9,7 @@ import { CheckoutApprovalService } from './checkout-approval.service';
 import { CheckoutInspectionService } from './checkout-inspection.service';
 import { CheckoutReadController } from './checkout-read.controller';
 import { CheckoutReadService } from './checkout-read.service';
+import { CheckoutRefundService } from './checkout-refund.service';
 import { CheckoutSettlementService } from './checkout-settlement.service';
 import { CheckoutWriteController } from './checkout-write.controller';
 import { CHECKOUT_IDEMPOTENCY_STORE, CheckoutWriteService } from './checkout-write.service';
@@ -34,6 +35,7 @@ export class CheckoutModule {
         CheckoutSettlementService,
         CheckoutApprovalService,
         CheckoutReadService,
+        CheckoutRefundService,
         FileAssetBindingService,
         { provide: CHECKOUT_IDEMPOTENCY_STORE, useValue: options.idempotencyStore ?? new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: clock },

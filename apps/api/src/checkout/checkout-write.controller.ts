@@ -2,9 +2,10 @@ import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { RequireAnyPermission, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { checkoutApplicationSchema, checkoutApprovalSchema, checkoutInspectionSchema, checkoutSettlementSchema } from './checkout.schemas';
+import { checkoutApplicationSchema, checkoutApprovalSchema, checkoutInspectionSchema, checkoutRefundSchema, checkoutSettlementSchema } from './checkout.schemas';
 import { CheckoutApprovalService } from './checkout-approval.service';
 import { CheckoutInspectionService } from './checkout-inspection.service';
+import { CheckoutRefundService } from './checkout-refund.service';
 import { CheckoutSettlementService } from './checkout-settlement.service';
 import { CheckoutWriteService } from './checkout-write.service';
 
@@ -18,6 +19,7 @@ export class CheckoutWriteController {
     private readonly checkoutInspectionService: CheckoutInspectionService,
     private readonly checkoutSettlementService: CheckoutSettlementService,
     private readonly checkoutApprovalService: CheckoutApprovalService,
+    private readonly checkoutRefundService: CheckoutRefundService,
   ) {}
 
   @Post('contracts/:contractId/checkouts')
@@ -56,6 +58,20 @@ export class CheckoutWriteController {
     return this.checkoutApprovalService.submitApproval(
       checkoutId,
       checkoutApprovalSchema.parse(body),
+      idempotencyKey,
+      req.actor,
+      resolveRequestId(req),
+    );
+  }
+
+  @Post('checkouts/:checkoutId/refund')
+  @HttpCode(200)
+  @RequirePermission('checkout:refund')
+  async refundCheckout(@Req() req: AuthenticatedRequest, @Param('checkoutId') checkoutId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.checkoutRefundService.refundCheckout(
+      checkoutId,
+      checkoutRefundSchema.parse(body),
       idempotencyKey,
       req.actor,
       resolveRequestId(req),

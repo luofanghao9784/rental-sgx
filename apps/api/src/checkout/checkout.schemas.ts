@@ -66,3 +66,17 @@ export const checkoutApprovalSchema = z
   .strict();
 
 export type CheckoutApprovalBody = z.infer<typeof checkoutApprovalSchema>;
+
+/** RQ-011 §6.1：财务退款/换房结清契约；金额一律由服务端结算快照派生，不收客户端金额。 */
+export const CHECKOUT_REFUND_MODES = ['ORIGINAL_ACCOUNT', 'EXCHANGE_TRANSFER'] as const;
+
+export const checkoutRefundSchema = z
+  .object({
+    refundMode: z.enum(CHECKOUT_REFUND_MODES),
+    originalAccountSnapshot: z.string().trim().max(200).optional(),
+    targetContractId: z.string().uuid().optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type CheckoutRefundBody = z.infer<typeof checkoutRefundSchema>;
