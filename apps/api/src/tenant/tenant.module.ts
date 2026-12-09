@@ -10,6 +10,9 @@ import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { TenantDetailService } from './tenant-detail.service';
 import { TenantReadController } from './tenant-read.controller';
 import { TenantReadService } from './tenant-read.service';
+import { TenantReviewAuthorizer } from './tenant-review.authorizer';
+import { TenantReviewController } from './tenant-review.controller';
+import { TenantReviewService } from './tenant-review.service';
 import { TenantWriteController } from './tenant-write.controller';
 import { TENANT_IDEMPOTENCY_STORE, TenantWriteService } from './tenant-write.service';
 
@@ -20,13 +23,15 @@ export class TenantModule {
   static forRoot(options: TenantModuleOptions = {}): DynamicModule {
     return {
       module: TenantModule,
-      controllers: [TenantReadController, TenantWriteController],
+      controllers: [TenantReadController, TenantReviewController, TenantWriteController],
       providers: [
         PrismaService,
         InternalAuthGuard,
         TenantReadService,
         TenantDetailService,
         TenantWriteService,
+        TenantReviewService,
+        TenantReviewAuthorizer,
         AuditLogWriter,
         FileAssetBindingService,
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
