@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../auth/auth.constants';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
@@ -6,8 +6,9 @@ import { ProjectScopeGuard, ProjectScopeSource, RbacPermissionGuard, RequirePerm
 import { extractIdempotencyKey } from '../common/concurrency';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
+import { MeterRechargeService } from './meter-recharge.service';
 import { MeterTariffService } from './meter-tariff.service';
-import { meterTariffUpdateSchema } from './smart-meter.schemas';
+import { meterRechargeSchema, meterTariffUpdateSchema } from './smart-meter.schemas';
 import { SmartMeterReadService } from './smart-meter-read.service';
 
 type SharedReadRequest = FastifyRequest & { actor?: UnifiedActorContext };
@@ -17,6 +18,7 @@ export class SmartMeterController {
   constructor(
     private readonly readService: SmartMeterReadService,
     private readonly tariffService: MeterTariffService,
+    private readonly rechargeService: MeterRechargeService,
   ) {}
 
   /**
@@ -45,5 +47,16 @@ export class SmartMeterController {
     const input = meterTariffUpdateSchema.parse(body);
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.tariffService.updateTariff(projectId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
+  }
+
+  /** RQ-009 §6.2 POST /smart-meters/:meterId/recharges：内部 FINANCE 或本人房 TENANT 充值（@Public 跳过全局内部员工守卫，由路由级共享守卫认证）。 */
+  @Public()
+  @Post('smart-meters/:meterId/recharges')
+  @HttpCode(201)
+  @UseGuards(SharedPropertyReadAuthGuard)
+  rechargeMeter(@Param('meterId') meterId: string, @Body() body: unknown, @Req() req: SharedReadRequest) {
+    const input = meterRechargeSchema.parse(body);
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.rechargeService.recharge(meterId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
   }
 }
