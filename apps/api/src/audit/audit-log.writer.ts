@@ -19,7 +19,8 @@ export type AuditOutcome = 'SUCCESS' | 'FAILURE';
 export type AuditResourceType =
   | 'PROJECT' | 'BUILDING' | 'ROOM' | 'PRICING_RULE' | 'STAFF_ACCOUNT'
   | 'TENANT' | 'COHABITANT' | 'CONTRACT' | 'BILL' | 'COLLECTION'
-  | 'CHECKOUT' | 'REPAIR' | 'FILE_ASSET' | 'AUDIT_LOG';
+  | 'CHECKOUT' | 'REPAIR' | 'FILE_ASSET' | 'AUDIT_LOG'
+  | 'LANDLORD_PAYABLE' | 'ENTERPRISE_BILL';
 
 export interface AuditActorSnapshot {
   actorType: AuditActorType; actorId: string; actorName: string; actorRoles: readonly string[];
@@ -54,6 +55,7 @@ const OUTCOMES: readonly AuditOutcome[] = ['SUCCESS', 'FAILURE'];
 export const AUDIT_RESOURCE_TYPES: readonly AuditResourceType[] = [
   'PROJECT', 'BUILDING', 'ROOM', 'PRICING_RULE', 'STAFF_ACCOUNT', 'TENANT', 'COHABITANT',
   'CONTRACT', 'BILL', 'COLLECTION', 'CHECKOUT', 'REPAIR', 'FILE_ASSET', 'AUDIT_LOG',
+  'LANDLORD_PAYABLE', 'ENTERPRISE_BILL',
 ];
 /** 仅全局员工/系统事件允许 projectId 为空（P-03 §5.1）。 */
 const GLOBAL_RESOURCE_TYPES: readonly AuditResourceType[] = ['STAFF_ACCOUNT', 'AUDIT_LOG'];

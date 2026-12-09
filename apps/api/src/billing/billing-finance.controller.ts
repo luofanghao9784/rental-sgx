@@ -1,13 +1,14 @@
-import { Body, Controller, HttpCode, Param, Patch, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import type { InternalActorContext } from '../auth/auth.constants';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
-import { RequirePermission } from '../auth/rbac.guards';
+import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { InvoiceMarkBodySchema } from './billing-finance.schemas';
+import { InvoiceMarkBodySchema, LandlordPayableBodySchema } from './billing-finance.schemas';
 import { BillingFinanceService } from './billing-finance.service';
+import { BillingLandlordPayableService } from './billing-landlord-payable.service';
 import type { BillingActor } from './billing.service';
 
 function resolveRequestId(request: FastifyRequest): string {
@@ -24,7 +25,10 @@ function requireBillingActor(request: FastifyRequest): BillingActor {
 @Controller('api/v1')
 @UseGuards(InternalAuthGuard)
 export class InternalBillingFinanceController {
-  constructor(private readonly finance: BillingFinanceService) {}
+  constructor(
+    private readonly finance: BillingFinanceService,
+    private readonly landlordPayable: BillingLandlordPayableService,
+  ) {}
 
   @Patch('bills/:billId/invoice-mark')
   @HttpCode(200)
@@ -37,5 +41,24 @@ export class InternalBillingFinanceController {
       idempotencyKey: extractIdempotencyKey(request.headers),
       requestId: resolveRequestId(request),
     });
+  }
+
+  @Post('projects/:projectId/landlord-payables')
+  @HttpCode(201)
+  @RequirePermission('landlord_payable:manage')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  createLandlordPayable(@Param('projectId') projectId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = LandlordPayableBodySchema.parse(body);
+    return this.landlordPayable.createSettlement(UuidSchema.parse(projectId), {
+      actor: requireBillingActor(request), body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers), requestId: resolveRequestId(request),
+    });
+  }
+
+  @Get('projects/:projectId/landlord-payables')
+  @RequirePermission('billing:read')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  listLandlordPayable(@Param('projectId') projectId: string, @Req() request: FastifyRequest) {
+    return this.landlordPayable.listSettlements(UuidSchema.parse(projectId), requireBillingActor(request));
   }
 }

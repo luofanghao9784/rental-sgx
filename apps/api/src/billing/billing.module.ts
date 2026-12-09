@@ -7,6 +7,7 @@ import { PrismaService } from '../common/prisma.service';
 import { InternalBillingController } from './billing.controller';
 import { InternalBillingFinanceController } from './billing-finance.controller';
 import { BillingFinanceService } from './billing-finance.service';
+import { BillingLandlordPayableService } from './billing-landlord-payable.service';
 import { BillingService } from './billing.service';
 
 export interface BillingModuleOptions {
@@ -20,7 +21,7 @@ export class BillingModule {
     return {
       module: BillingModule,
       controllers: [InternalBillingController, InternalBillingFinanceController],
-      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock }, AuditLogWriter, InternalAuthGuard, RbacPermissionGuard, BillingService, BillingFinanceService],
+      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock }, AuditLogWriter, InternalAuthGuard, RbacPermissionGuard, BillingService, BillingFinanceService, BillingLandlordPayableService],
       exports: [BillingService, CLOCK_PORT],
     };
   }
