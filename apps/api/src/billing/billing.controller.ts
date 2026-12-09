@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import type { InternalActorContext } from '../auth/auth.constants';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
@@ -6,7 +6,7 @@ import { RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { GenerateBillsBodySchema } from './billing.schemas';
+import { CollectBillBodySchema, GenerateBillsBodySchema } from './billing.schemas';
 import { BillingService, type BillingActor } from './billing.service';
 
 function resolveRequestId(request: FastifyRequest): string {
@@ -30,6 +30,25 @@ export class InternalBillingController {
   generateBills(@Param('contractId') contractId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
     const payload = GenerateBillsBodySchema.parse(body);
     return this.billing.generateBills(UuidSchema.parse(contractId), {
+      actor: requireBillingActor(request),
+      body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers),
+      requestId: resolveRequestId(request),
+    });
+  }
+
+  @Get('contracts/:contractId/bills')
+  @RequirePermission('billing:read')
+  listBills(@Param('contractId') contractId: string, @Req() request: FastifyRequest) {
+    return this.billing.listBills(UuidSchema.parse(contractId), requireBillingActor(request));
+  }
+
+  @Post('bills/:billId/collections')
+  @HttpCode(201)
+  @RequirePermission('billing:collect')
+  collectBill(@Param('billId') billId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = CollectBillBodySchema.parse(body);
+    return this.billing.collectBill(UuidSchema.parse(billId), {
       actor: requireBillingActor(request),
       body: payload,
       idempotencyKey: extractIdempotencyKey(request.headers),

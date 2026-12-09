@@ -123,13 +123,22 @@ export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [..
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
-/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle / RQ-006 contract:* 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
+/**
+ * RQ-008 §3.2 billing:read 待签字扩展层（BM/RM 未拍板保持 PENDING）：仅并入 LOOKUP，不扩 RUNTIME 常量长度。
+ * LEASING/FINANCE 允许只读；CLIENT_READONLY 只读列由外部认证后续接入（本期 fail-closed）。
+ */
+export const TBD_BILLING_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('billing:read', '#15', [ALLOW, ALLOW, PENDING, PENDING]),
+];
+
+/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle / RQ-006 contract:* / RQ-008 billing:read 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
 const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   ...RUNTIME_PERMISSION_MATRIX,
   ...TBD_TENANT_PERMISSION_MATRIX,
   ...TBD_REPAIR_PERMISSION_MATRIX,
   ...TBD_CHECKOUT_PERMISSION_MATRIX,
   ...TBD_CONTRACT_PERMISSION_MATRIX,
+  ...TBD_BILLING_PERMISSION_MATRIX,
 ];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BillSummarySchema,
+  CollectBillBodySchema,
+  CollectionSummarySchema,
   GenerateBillsBodySchema,
   GenerateBillsResponseSchema,
 } from '../../src/billing/billing.schemas';
@@ -39,6 +41,36 @@ describe('RQ-008 账期出账 HTTP 契约（Zod）', () => {
     expect(BillSummarySchema.safeParse({ ...BILL_SAMPLE, receivableAmount: 3600 }).success).toBe(false);
     expect(BillSummarySchema.safeParse({ ...BILL_SAMPLE, billId: 'not-a-uuid' }).success).toBe(false);
     expect(BillSummarySchema.safeParse({ ...BILL_SAMPLE, lines: [{ lineKind: 'OTHER', label: '', amount: '1.00' }] }).success).toBe(false);
+  });
+
+  it('收款请求体：金额只收十进制字符串、渠道枚举、expectedVersion 非负整数，拒绝未知字段', () => {
+    const valid = { amount: '3600.00', collectionChannel: 'CORPORATE_TRANSFER', expectedVersion: 0 };
+    expect(CollectBillBodySchema.parse(valid)).toEqual(valid);
+    expect(CollectBillBodySchema.safeParse({ ...valid, amount: 3600 }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, amount: '3600.000' }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, amount: '-1.00' }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, amount: '测试-勿用-金额' }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, collectionChannel: 'CASH' }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, expectedVersion: -1 }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ ...valid, unknownField: true }).success).toBe(false);
+    expect(CollectBillBodySchema.safeParse({ amount: '3600.00' }).success).toBe(false);
+  });
+
+  it('收款摘要契约：金额字符串、状态与渠道枚举受约束', () => {
+    const sample = {
+      collectionId: '22222222-2222-4222-8222-222222222222',
+      billId: BILL_SAMPLE.billId,
+      amount: '3600.00',
+      collectionChannel: 'ONLINE_PAYMENT',
+      receivedAmount: '3600.00',
+      outstandingAmount: '0.00',
+      status: 'PAID',
+      version: 1,
+    };
+    expect(CollectionSummarySchema.parse(sample)).toMatchObject({ status: 'PAID', amount: '3600.00' });
+    expect(CollectionSummarySchema.safeParse({ ...sample, collectionChannel: 'CASH' }).success).toBe(false);
+    expect(CollectionSummarySchema.safeParse({ ...sample, outstandingAmount: 0 }).success).toBe(false);
+    expect(CollectionSummarySchema.safeParse({ ...sample, billId: 'not-a-uuid' }).success).toBe(false);
   });
 
   it('出账响应契约：bills 数组 + generated 布尔', () => {
