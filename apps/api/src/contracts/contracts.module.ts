@@ -7,6 +7,8 @@ import { PrismaService } from '../common/prisma.service';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { ContractController } from './contract.controller';
 import { ContractReadController } from './contract-read.controller';
+import { HousingFilingExportController } from './housing-filing-export.controller';
+import { HousingFilingExportService } from './housing-filing-export.service';
 import { ContractReadService } from './contract-read.service';
 import { ContractParamsService } from './contract-params.service';
 import { CONTRACT_IDEMPOTENCY_STORE, ContractParamsWriteService } from './contract-params-write.service';
@@ -24,7 +26,7 @@ export class ContractsModule {
   static forRoot(options: ContractsModuleOptions = {}): DynamicModule {
     return {
       module: ContractsModule,
-      controllers: [ContractController, ContractReadController],
+      controllers: [ContractController, ContractReadController, HousingFilingExportController],
       providers: [
         PrismaService,
         InternalAuthGuard,
@@ -35,6 +37,7 @@ export class ContractsModule {
         ContractWriteService,
         HousingFilingService,
         PoliceFilingService,
+        HousingFilingExportService,
         FileAssetBindingService,
         { provide: CONTRACT_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
