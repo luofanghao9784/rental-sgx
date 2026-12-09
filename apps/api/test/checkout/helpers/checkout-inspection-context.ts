@@ -32,6 +32,9 @@ export interface CheckoutInspectionSeed {
 export interface CheckoutApprovedSeed {
   projectId: string; roomId: string; contractId: string; checkoutId: string; settlementId: string;
 }
+export interface CheckoutExchangeSeed extends CheckoutApprovedSeed {
+  chainId: string; targetContractId: string; targetRoomId: string;
+}
 export interface CheckoutInspectionContext {
   app: NestFastifyApplication;
   prisma: PrismaService;
@@ -40,6 +43,7 @@ export interface CheckoutInspectionContext {
   createAndLogin: (roleCodes: StaffRole[], projectIds: string[], dataScopeMode?: DataScopeMode) => Promise<string>;
   seed: () => Promise<CheckoutInspectionSeed>;
   seedApproved: (projectId: string) => Promise<CheckoutApprovedSeed>;
+  seedExchange: (projectId: string, newContractMonthlyRent?: string) => Promise<CheckoutExchangeSeed>;
   createFileAsset: (projectId: string) => Promise<string>;
   dispose: () => Promise<void>;
 }
@@ -175,6 +179,53 @@ export async function startCheckoutInspectionContext(prefix: string): Promise<Ch
     });
     return { projectId, roomId: room.id, contractId: contract.id, checkoutId: checkout.id, settlementId: settlement.id };
   };
+  const seedExchange: CheckoutInspectionContext['seedExchange'] = async (projectId, newContractMonthlyRent = '3600.00') => {
+    const suffix = randomUUID().slice(0, 8);
+    const building = await prisma.building.findFirstOrThrow({ where: { projectId }, select: { id: true } });
+    const base = await prisma.contract.findFirstOrThrow({ where: { projectId }, select: { tenantRefId: true, entrustPartyId: true } });
+    const sourceRoom = await prisma.room.create({
+      data: { projectId, buildingId: building.id, roomNumber: '20-08-' + suffix, floor: approvedFloor++, unitNo: 1, layoutType: 'TWO_BEDROOM', areaSqm: '75.00', status: 'CHECKING_OUT' },
+    });
+    const targetRoom = await prisma.room.create({
+      data: { projectId, buildingId: building.id, roomNumber: '20-07-' + suffix, floor: approvedFloor++, unitNo: 1, layoutType: 'THREE_BEDROOM', areaSqm: '95.00', status: 'AVAILABLE' },
+    });
+    const contractData = (roomId: string, contractNo: string, endDate: string, monthlyRent: string) => ({
+      projectId, roomId, tenantRefId: base.tenantRefId, entrustPartyId: base.entrustPartyId, leaseMode: 'INDIVIDUAL' as const,
+      contractNo, lessorNameSnapshot: '测试-勿用-出租方', signDate: new Date('2026-11-01'), startDate: new Date('2026-12-01'), endDate: new Date(endDate),
+      monthlyRent, leaseTermMonths: 12, paymentMethod: 'QUARTERLY' as const, payAheadDays: 15, depositAmount: '1000.00', overdueDailyRate: '0.0200',
+      terminationOverdueDays: 10, depositRefundDays: 7, roundPartialMonthUp: true, parameterConfigVersion: 1, status: 'ACTIVE' as const,
+    });
+    const sourceContract = await prisma.contract.create({ data: contractData(sourceRoom.id, '测试-勿用-X-' + suffix, '2026-12-09', '1200.00') });
+    const targetContract = await prisma.contract.create({ data: contractData(targetRoom.id, '测试-勿用-XN-' + suffix, '2027-12-09', newContractMonthlyRent) });
+    const checkout = await prisma.checkoutOrder.create({
+      data: {
+        checkoutNo: 'CO-' + suffix + '-X', projectId, roomId: sourceRoom.id, contractId: sourceContract.id, checkoutType: 'EXCHANGE',
+        applyDate: new Date('2026-12-08'), expectedDate: new Date('2026-12-09'), noticeDays: 1, earlyTermination: true,
+        amountPendingConfirm: false, status: 'APPROVED', currentApprovalNode: 4, refundDeadline: new Date('2026-12-16'), version: 0,
+      },
+    });
+    const roles = ['LEASING', 'BUSINESS_MANAGER', 'REGIONAL_MANAGER', 'FINANCE'] as const;
+    await prisma.checkoutApprovalNode.createMany({
+      data: roles.map((roleCode, index) => ({ projectId, checkoutId: checkout.id, nodeOrder: index + 1, roleCode, status: 'APPROVED', version: 0 })),
+    });
+    const settlement = await prisma.checkoutSettlement.create({
+      data: {
+        projectId, checkoutId: checkout.id, inspectionVersion: 1, depositAmount: '1000.00', unpaidRentFee: '0.00', overdueFee: '0.00',
+        cleaningFee: '0.00', damageFee: '0.00', exchangeServiceFee: '0.00', deductionTotal: '0.00', electricBalance: '0.00',
+        unearnedRentRefund: '3600.00', refundableAmount: '4600.00', supplementAmount: '0.00', version: 0,
+      },
+    });
+    const chain = await prisma.roomExchangeChain.create({
+      data: {
+        projectId, sourceContractId: sourceContract.id, sourceRoomId: sourceRoom.id, targetRoomId: targetRoom.id,
+        reasonCategory: 'HOUSE_ISSUE', houseIssueReason: '测试-勿用-房屋问题', serviceFee: '0.00', chainStatus: 'APPROVED', version: 0,
+      },
+    });
+    return {
+      projectId, roomId: sourceRoom.id, contractId: sourceContract.id, checkoutId: checkout.id, settlementId: settlement.id,
+      chainId: chain.id, targetContractId: targetContract.id, targetRoomId: targetRoom.id,
+    };
+  };
   const createFileAsset: CheckoutInspectionContext['createFileAsset'] = async (projectId) => {
     const file = await prisma.fileAsset.create({ data: { projectId, bizType: 'CHECKOUT_INSPECTION_PHOTO', sensitivity: 'GENERAL_ATTACHMENT',
       originalFilenameCipher: encryptPii('测试-勿用-验房照片'), safeDisplayName: '测试-勿用-验房照片.jpg', storageProvider: 'IN_MEMORY',
@@ -188,5 +239,5 @@ export async function startCheckoutInspectionContext(prefix: string): Promise<Ch
     await migratorPrisma.$executeRawUnsafe('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
     await migratorPrisma.$disconnect();
   };
-  return { app, prisma, clock, req, createAndLogin, seed, seedApproved, createFileAsset, dispose };
+  return { app, prisma, clock, req, createAndLogin, seed, seedApproved, seedExchange, createFileAsset, dispose };
 }
