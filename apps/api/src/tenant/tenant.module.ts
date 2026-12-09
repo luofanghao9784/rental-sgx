@@ -3,11 +3,14 @@ import { CLOCK_PORT, SystemClock, type ClockPort } from '@sgx/domain-rules/clock
 import { PII_CRYPTO_PORT, type PiiCryptoPort } from '@sgx/domain-rules/masking-guard';
 import { AuditLogWriter } from '../audit/audit-log.writer';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { ProjectScopeGuard, RbacPermissionGuard } from '../auth/rbac.guards';
 import { AuthPiiCryptoAdapter } from '../auth/staff-pii-crypto';
 import { InMemoryIdempotencyStore, type IdempotencyStorePort } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
+import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { TenantDetailService } from './tenant-detail.service';
+import { TenantReadAuthorizer } from './tenant-read.authorizer';
 import { TenantReadController } from './tenant-read.controller';
 import { TenantReadService } from './tenant-read.service';
 import { TenantReviewAuthorizer } from './tenant-review.authorizer';
@@ -27,6 +30,10 @@ export class TenantModule {
       providers: [
         PrismaService,
         InternalAuthGuard,
+        SharedStaffAndEntrustAuthGuard,
+        RbacPermissionGuard,
+        ProjectScopeGuard,
+        TenantReadAuthorizer,
         TenantReadService,
         TenantDetailService,
         TenantWriteService,
