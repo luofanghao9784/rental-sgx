@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Req } from '@nestjs/common';
 import { z } from 'zod';
-import { AllowRevokedSession, Public } from './auth.constants';
+import { AllowPasswordChangeRequired, AllowRevokedSession, Public } from './auth.constants';
 import { AuthService } from './auth.service';
 import type { AuthenticatedRequest } from './internal-auth.guard';
 
@@ -10,6 +10,8 @@ export { UpdateStaffProjectScopesBodySchema, UpdateStaffRolesBodySchema, UpdateS
 const LoginBodySchema = z.object({ username: z.string().min(1), password: z.string().min(1) });
 const RefreshBodySchema = z.object({ refreshToken: z.string().min(1) });
 const LogoutBodySchema = z.object({ refreshToken: z.string().min(1).optional() }).optional();
+/** 改密请求仅校验非空；密码策略（长度/字符类/与用户名姓名关系）由 `AuthService.changePassword` 统一校验。 */
+const ChangePasswordBodySchema = z.object({ currentPassword: z.string().min(1), newPassword: z.string().min(1) });
 
 @Controller('api/v1/auth')
 export class AuthController {
@@ -18,8 +20,10 @@ export class AuthController {
   login(@Body() body: unknown) { const p = LoginBodySchema.parse(body); return this.authService.login(p.username, p.password); }
   @Public() @Post('refresh') @HttpCode(200)
   refresh(@Body() body: unknown) { return this.authService.refresh(RefreshBodySchema.parse(body).refreshToken); }
-  @AllowRevokedSession() @Post('logout') @HttpCode(200)
+  @AllowRevokedSession() @AllowPasswordChangeRequired() @Post('logout') @HttpCode(200)
   logout(@Req() req: AuthenticatedRequest, @Body() body: unknown) { LogoutBodySchema.parse(body); return this.authService.logout(req.actor!); }
-  @Get('me')
+  @AllowPasswordChangeRequired() @Get('me')
   me(@Req() req: AuthenticatedRequest) { return this.authService.getMe(req.actor!); }
+  @AllowPasswordChangeRequired() @Post('change-password') @HttpCode(200)
+  changePassword(@Req() req: AuthenticatedRequest, @Body() body: unknown) { return this.authService.changePassword(req.actor!, ChangePasswordBodySchema.parse(body), req.id); }
 }

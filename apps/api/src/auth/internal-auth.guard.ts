@@ -5,7 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { verifyAuthJwt } from './auth-crypto';
-import { ACCESS_TOKEN_AUDIENCE, ALLOW_REVOKED_SESSION_KEY, IS_PUBLIC_KEY, type InternalActorContext } from './auth.constants';
+import { ACCESS_TOKEN_AUDIENCE, ALLOW_PASSWORD_CHANGE_REQUIRED_KEY, ALLOW_REVOKED_SESSION_KEY, IS_PUBLIC_KEY, type InternalActorContext } from './auth.constants';
 import { permissionsForRoles } from './permission-matrix';
 
 export type AuthenticatedRequest = FastifyRequest & { actor?: InternalActorContext };
@@ -30,6 +30,9 @@ export class InternalAuthGuard implements CanActivate {
     if (!allowRevoked && (session.status !== 'ACTIVE' || session.staff.status !== 'ACTIVE' || session.staff.tokenVersion !== claims.tv)) {
       throw new DomainHttpException(401, 'AUTH_SESSION_REVOKED', '会话已失效，请重新登录');
     }
+    // 首次登录/管理员重置后强制改密（P-01 §4/§6.2）：仅放行显式豁免的 me/logout/change-password，其余业务路由一律 403。
+    const allowPasswordChangeRequired = this.reflector.getAllAndOverride<boolean>(ALLOW_PASSWORD_CHANGE_REQUIRED_KEY, [context.getHandler(), context.getClass()]);
+    if (!allowPasswordChangeRequired && session.staff.mustChangePassword) throw new DomainHttpException(403, 'AUTH_PASSWORD_CHANGE_REQUIRED', '首次登录需先修改密码');
     const roles = session.staff.roleBindings.map((r) => r.roleCode);
     req.actor = {
       actorType: 'INTERNAL_STAFF', staffId: session.staff.id, sessionId: session.id, roles,

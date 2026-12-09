@@ -97,7 +97,8 @@ export class ConcurrencyContractError extends Error {
   }
 }
 
-const EXEMPT_AUTH_PATHS = new Set(['login', 'refresh', 'logout', 'auth/login', 'auth/refresh', 'auth/logout', 'api/v1/auth/login', 'api/v1/auth/refresh', 'api/v1/auth/logout']);
+// P-01 §6.1 幂等键适用边界：login/refresh/logout/change-password 四个认证端点不要求 Idempotency-Key。
+const EXEMPT_AUTH_PATHS = new Set(['login', 'refresh', 'logout', 'change-password', 'auth/login', 'auth/refresh', 'auth/logout', 'auth/change-password', 'api/v1/auth/login', 'api/v1/auth/refresh', 'api/v1/auth/logout', 'api/v1/auth/change-password']);
 
 function stripSource(source: string, stripStrings: boolean): string {
   const star = 42;

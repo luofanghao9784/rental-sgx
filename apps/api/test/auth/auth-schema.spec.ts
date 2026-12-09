@@ -12,6 +12,11 @@ const MIGRATION_SQL_PATH = path.join(
   '20261208000000_init_internal_auth_rbac',
   'migration.sql',
 );
+const MUST_CHANGE_PASSWORD_MIGRATION_SQL_PATH = path.join(
+  MIGRATIONS_DIR,
+  '20261209100000_add_staff_must_change_password',
+  'migration.sql',
+);
 
 function stripLineComments(source: string, prefix: string): string {
   return source
@@ -110,7 +115,7 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
     expect(Object.keys(accountFields)).toEqual([
       'id', 'username', 'passwordHash', 'nameCipher', 'nameBlindIndex',
       'phoneCipher', 'phoneBlindIndex', 'status', 'dataScopeMode',
-      'tokenVersion', 'version', 'disabledAt', 'resignedAt', 'createdAt',
+      'tokenVersion', 'version', 'mustChangePassword', 'disabledAt', 'resignedAt', 'createdAt',
       'updatedAt', 'roleBindings', 'projectScopes', 'sessions',
     ]);
     expect(accountFields.id).toMatchObject({ isId: true, type: 'String' });
@@ -123,6 +128,12 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
     });
     expect(accountFields.tokenVersion).toMatchObject({ type: 'Int', default: 0 });
     expect(accountFields.version).toMatchObject({ type: 'Int', default: 0 });
+    expect(accountFields.mustChangePassword).toMatchObject({
+      type: 'Boolean',
+      isRequired: true,
+      default: false,
+      dbName: 'must_change_password',
+    });
     expect(accountFields.disabledAt.isRequired).toBe(false);
     expect(accountFields.resignedAt.isRequired).toBe(false);
 
@@ -223,5 +234,19 @@ describe('内部员工认证与 RBAC Prisma Schema 与迁移校验', () => {
         ).test(sqlCode),
       ).toBe(true);
     }
+  });
+
+  it('新增迁移应为 staff_accounts 增加 must_change_password 布尔列且默认 false（P-01 §5）', () => {
+    const sqlCode = stripLineComments(
+      readCheckedFile(MUST_CHANGE_PASSWORD_MIGRATION_SQL_PATH),
+      '--',
+    );
+    expect(sqlCode.trim() === '').toBe(false);
+    expect(
+      /ALTER\s+TABLE\s+"staff_accounts"\s+ADD\s+COLUMN\s+"must_change_password"\s+BOOLEAN\s+NOT\s+NULL\s+DEFAULT\s+false/.test(
+        sqlCode,
+      ),
+    ).toBe(true);
+    expect(/\b(FLOAT|DOUBLE\s+PRECISION|REAL)\b/i.test(sqlCode)).toBe(false);
   });
 });
