@@ -36,3 +36,16 @@ export const meterRechargeSchema = z
   .strict();
 
 export type MeterRechargeInput = z.infer<typeof meterRechargeSchema>;
+/**
+ * POST /api/v1/smart-meters/:meterId/power-control 请求体（Spec §6.2）。
+ * reason 为人工操作原因说明，仅参与幂等指纹；控电流水 triggerReason 固定 MANUAL。
+ */
+export const meterPowerControlSchema = z
+  .object({
+    action: z.enum(['CUT_OFF', 'RESTORE']),
+    reason: z.string().trim().min(1, 'reason 不能为空').max(64, 'reason 最长 64 字符'),
+    expectedVersion: z.number().int().min(0, 'expectedVersion 必须为非负整数'),
+  })
+  .strict();
+
+export type MeterPowerControlInput = z.infer<typeof meterPowerControlSchema>;

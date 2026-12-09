@@ -6,9 +6,10 @@ import { ProjectScopeGuard, ProjectScopeSource, RbacPermissionGuard, RequirePerm
 import { extractIdempotencyKey } from '../common/concurrency';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedPropertyReadAuthGuard } from '../external-auth/external-auth.guards';
+import { MeterPowerService } from './meter-power.service';
 import { MeterRechargeService } from './meter-recharge.service';
 import { MeterTariffService } from './meter-tariff.service';
-import { meterRechargeSchema, meterTariffUpdateSchema } from './smart-meter.schemas';
+import { meterPowerControlSchema, meterRechargeSchema, meterTariffUpdateSchema } from './smart-meter.schemas';
 import { SmartMeterReadService } from './smart-meter-read.service';
 
 type SharedReadRequest = FastifyRequest & { actor?: UnifiedActorContext };
@@ -19,6 +20,7 @@ export class SmartMeterController {
     private readonly readService: SmartMeterReadService,
     private readonly tariffService: MeterTariffService,
     private readonly rechargeService: MeterRechargeService,
+    private readonly powerService: MeterPowerService,
   ) {}
 
   /**
@@ -58,5 +60,16 @@ export class SmartMeterController {
     const input = meterRechargeSchema.parse(body);
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.rechargeService.recharge(meterId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
+  }
+
+  /** RQ-009 §6.2 POST /smart-meters/:meterId/power-control：手动控电（smart_meter:power_control 待签字 -> 403）。 */
+  @Post('smart-meters/:meterId/power-control')
+  @HttpCode(200)
+  @UseGuards(InternalAuthGuard, RbacPermissionGuard)
+  @RequirePermission('smart_meter:power_control')
+  controlMeterPower(@Param('meterId') meterId: string, @Body() body: unknown, @Req() req: AuthenticatedRequest) {
+    const input = meterPowerControlSchema.parse(body);
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.powerService.controlPower(meterId, input, idempotencyKey, req.actor, req.id ?? 'req-local');
   }
 }
