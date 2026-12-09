@@ -52,6 +52,14 @@ export const policeFilingUpdateBodySchema = z.object({
 }).strict();
 export type PoliceFilingUpdateBody = z.infer<typeof policeFilingUpdateBodySchema>;
 
+// RQ-006 §6.1 导出过滤：状态与签约日期区间；空过滤返回全项目（空数据集仍返表头模板）。
+export const housingFilingExportQuerySchema = z.object({
+  status: z.enum(['PENDING_ENTRY', 'ENTERED', 'UNDER_FINAL_REVIEW', 'FILED', 'FINAL_REVIEW_REJECTED']).optional(),
+  signDateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  signDateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).strict();
+export type HousingFilingExportQuery = z.infer<typeof housingFilingExportQuerySchema>;
+
 export const createContractBodySchema = z.object({
   roomId: z.string().uuid(),
   tenantId: z.string().uuid(),
