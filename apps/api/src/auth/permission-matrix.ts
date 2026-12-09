@@ -131,7 +131,17 @@ export const TBD_BILLING_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('billing:read', '#15', [ALLOW, ALLOW, PENDING, PENDING]),
 ];
 
-/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle / RQ-006 contract:* / RQ-008 billing:read 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
+/**
+ * RQ-008 §3.2 财务写操作待签字扩展层（BM/RM 未拍板保持 PENDING）：仅并入 LOOKUP，不扩 RUNTIME 常量长度。
+ * 发票标记/委托方应付/单位汇总账单写操作仅 FINANCE 允许、LEASING 拒绝，其余角色 fail-closed 403，均绑定项目范围。
+ */
+export const TBD_BILLING_FINANCE_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('billing:invoice_mark', '#74', [DENY, ALLOW, PENDING, PENDING]),
+  row('landlord_payable:manage', '#75', [DENY, ALLOW, PENDING, PENDING]),
+  row('enterprise_bill:manage', '#76', [DENY, ALLOW, PENDING, PENDING]),
+];
+
+/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* / RQ-011 checkout:settle / RQ-006 contract:* / RQ-008 billing:read 与财务写操作待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
 const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   ...RUNTIME_PERMISSION_MATRIX,
   ...TBD_TENANT_PERMISSION_MATRIX,
@@ -139,6 +149,7 @@ const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   ...TBD_CHECKOUT_PERMISSION_MATRIX,
   ...TBD_CONTRACT_PERMISSION_MATRIX,
   ...TBD_BILLING_PERMISSION_MATRIX,
+  ...TBD_BILLING_FINANCE_PERMISSION_MATRIX,
 ];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
