@@ -46,20 +46,23 @@ export interface ContractParamsPayload {
   revisions: ContractParamsRevisionPayload[];
 }
 
+/** 读服务在写事务内复用以构造提交前响应：限定所需 Prisma 委托，便于传入 TransactionClient。 */
+type ContractParamsReadClient = Pick<PrismaService, 'project' | 'contractParameterConfig' | 'contractParameterRevision'>;
+
 /** RQ-006 §4.1 参数化签约：项目级参数配置与版本流水读取（金额/比率一律十进制字符串）。 */
 @Injectable()
 export class ContractParamsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getProjectContractParams(projectId: string): Promise<ContractParamsPayload> {
-    const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+  async getProjectContractParams(projectId: string, client: ContractParamsReadClient = this.prisma): Promise<ContractParamsPayload> {
+    const project = await client.project.findUnique({ where: { id: projectId }, select: { id: true } });
     if (!project) throw new DomainHttpException(404, 'PROJECT_NOT_FOUND', '项目不存在');
-    const config = await this.prisma.contractParameterConfig.findUnique({
+    const config = await client.contractParameterConfig.findUnique({
       where: { projectId },
       include: { entrustParty: { select: { id: true, oralName: true, agreementPartyName: true, verificationStatus: true } } },
     });
     if (!config) return { projectId, config: null, revisions: [] };
-    const revisions = await this.prisma.contractParameterRevision.findMany({ where: { configId: config.id }, orderBy: { version: 'desc' } });
+    const revisions = await client.contractParameterRevision.findMany({ where: { configId: config.id }, orderBy: { version: 'desc' } });
     return {
       projectId,
       config: {
