@@ -34,6 +34,16 @@ const contractIsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必
 export const contractLeaseModeSchema = z.enum(['INDIVIDUAL', 'ENTERPRISE']);
 export const contractIdSchema = z.string().uuid();
 
+// RQ-006 §4.2：住建备案五态流转；推进 ENTERED 必须携带非空备案号（领域规则二次校验）。
+export const housingFilingStatusSchema = z.enum(['PENDING_ENTRY', 'ENTERED', 'UNDER_FINAL_REVIEW', 'FILED', 'FINAL_REVIEW_REJECTED']);
+export const housingFilingTransitionBodySchema = z.object({
+  toStatus: housingFilingStatusSchema,
+  filingNo: z.string().trim().min(1).max(100).optional(),
+  reason: z.string().trim().min(1).max(500),
+  expectedVersion: z.number().int().min(0),
+}).strict();
+export type HousingFilingTransitionBody = z.infer<typeof housingFilingTransitionBodySchema>;
+
 export const createContractBodySchema = z.object({
   roomId: z.string().uuid(),
   tenantId: z.string().uuid(),
