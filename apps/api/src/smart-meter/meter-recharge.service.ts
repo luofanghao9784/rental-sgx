@@ -20,6 +20,7 @@ import { PrismaService } from '../common/prisma.service';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SMART_METER_GATEWAY_PORT, type SmartMeterGatewayPort } from '../notification/notification.rules';
 import { buildEffectiveMeterTariff, meterTariffRuleScopeFilter } from './effective-tariff';
+import { MeterAlertService } from './meter-alert.service';
 import {
   METER_WRITE_IDEMPOTENCY_STORE,
   assertIdempotentResult,
@@ -57,6 +58,7 @@ export class MeterRechargeService {
     @Inject(METER_WRITE_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
     @Inject(SMART_METER_GATEWAY_PORT) private readonly gateway: SmartMeterGatewayPort,
     @Inject(SMART_METER_TENANT_ROOM_ACCESS_PORT) private readonly tenantRoomAccessPort: MeterTenantRoomAccessPort,
+    private readonly alertService: MeterAlertService,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(prisma as unknown as PrismaLikeClient<Prisma.TransactionClient>);
@@ -131,6 +133,11 @@ export class MeterRechargeService {
           balanceYuan: outcome.balanceAfter,
           powerState: outcome.powerState,
         });
+        await this.alertService.resolveOnRecharge(
+          tx.client,
+          { id: meter.id, projectId: meter.projectId, roomId: meter.roomId },
+          outcome.balanceAfter,
+        );
         await this.auditWriter.record(tx.client, {
           actor: toMeterAuditActor(actor),
           actionCode: 'smart_meter:recharge',

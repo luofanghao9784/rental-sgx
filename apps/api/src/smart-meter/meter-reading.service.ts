@@ -19,6 +19,7 @@ import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { SMART_METER_GATEWAY_PORT, type SmartMeterGatewayPort } from '../notification/notification.rules';
 import { buildEffectiveMeterTariff, meterTariffRuleScopeFilter } from './effective-tariff';
+import { MeterAlertService } from './meter-alert.service';
 import {
   METER_WRITE_IDEMPOTENCY_STORE,
   assertIdempotentResult,
@@ -62,6 +63,7 @@ export class MeterReadingService {
     private readonly auditWriter: AuditLogWriter,
     @Inject(METER_WRITE_IDEMPOTENCY_STORE) private readonly idempotencyStore: IdempotencyStorePort,
     @Inject(SMART_METER_GATEWAY_PORT) private readonly gateway: SmartMeterGatewayPort,
+    private readonly alertService: MeterAlertService,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
   ) {
     this.lockPort = new PgAdvisoryLockAdapter<Prisma.TransactionClient>(
@@ -144,6 +146,12 @@ export class MeterReadingService {
           balanceYuan: outcome.balanceAfter,
           powerState: outcome.powerState,
         });
+        const alertTarget = { id: meter.id, projectId: meter.projectId, roomId: meter.roomId };
+        if (outcome.triggeredPowerOff) {
+          await this.alertService.recordDepleted(tx.client, alertTarget, outcome.balanceAfter);
+        } else if (outcome.triggeredLowBalance) {
+          await this.alertService.recordLowBalance(tx.client, alertTarget, outcome.balanceAfter);
+        }
         const deltaAmount = outcome.deductedAmount === '0.00' ? '0.00' : `-${outcome.deductedAmount}`;
         await this.auditWriter.record(tx.client, {
           actor: toMeterAuditActor({ actorType: actor.actorType, actorId: actor.staffId, roles: actor.roles }),

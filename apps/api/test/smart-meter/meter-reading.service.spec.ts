@@ -6,6 +6,7 @@ import type { InternalActorContext } from '../../src/auth/auth.constants';
 import { InMemoryIdempotencyStore } from '../../src/common/concurrency';
 import type { PrismaService } from '../../src/common/prisma.service';
 import type { SmartMeterGatewayPort } from '../../src/notification/notification.rules';
+import type { MeterAlertService } from '../../src/smart-meter/meter-alert.service';
 import { MeterReadingService } from '../../src/smart-meter/meter-reading.service';
 import { meterSimulateReadingSchema } from '../../src/smart-meter/smart-meter.schemas';
 
@@ -50,6 +51,7 @@ function buildHarness(overrides: Partial<MeterRow> = {}, rules = [tariffRow('0.5
   const records: Array<Record<string, unknown> & { id: string }> = [];
   const commands: Array<Record<string, unknown> & { id: string }> = [];
   const gatewayCalls: Array<Record<string, unknown>> = [];
+  const alertCalls: Array<Record<string, unknown>> = [];
   const audits: AuditEventInput[] = [];
   const tx: FakeTx = {
     $executeRawUnsafe: async () => [{ pg_advisory_xact_lock: null }],
@@ -70,10 +72,14 @@ function buildHarness(overrides: Partial<MeterRow> = {}, rules = [tariffRow('0.5
   const auditWriter = {
     record: async (_client: unknown, event: AuditEventInput) => { audits.push(event); return { id: 'audit-1', seqNo: 1, occurredAt: new Date(), occurredAtShanghai: '2026-12-08 00:00:00', deltaAmount: null }; },
   } as unknown as AuditLogWriter;
+  const alertService = {
+    recordDepleted: async (_tx: unknown, target: Record<string, unknown>, balanceAfter: string) => { alertCalls.push({ kind: 'DEPLETED', ...target, balanceAfter }); return { dispatchId: null }; },
+    recordLowBalance: async (_tx: unknown, target: Record<string, unknown>, balanceAfter: string) => { alertCalls.push({ kind: 'LOW_BALANCE', ...target, balanceAfter }); return { dispatchId: null, lowBalanceSentCount: 1 }; },
+  } as unknown as MeterAlertService;
   const service = new MeterReadingService(
-    prisma as unknown as PrismaService, auditWriter, new InMemoryIdempotencyStore(), gateway, createFixedClock('2026-12-08'),
+    prisma as unknown as PrismaService, auditWriter, new InMemoryIdempotencyStore(), gateway, alertService, createFixedClock('2026-12-08'),
   );
-  return { service, records, commands, gatewayCalls, audits, getMeter: () => meter, rules };
+  return { service, records, commands, gatewayCalls, alertCalls, audits, getMeter: () => meter, rules };
 }
 
 function financeActor(projectIds: string[] = [PROJECT_ID]): InternalActorContext {
@@ -107,6 +113,7 @@ describe('模拟读数扣费服务（RQ-009 §6.2，无库单测）', () => {
   it('低余额触发提醒标志但不断电；读数为 0 增量只更新读数不扣费', async () => {
     const low = buildHarness({ balanceYuan: '10.00' });
     expect((await read(low, '101.0000')).triggeredLowBalance).toBe(true);
+    expect(low.alertCalls).toEqual([{ kind: 'LOW_BALANCE', id: METER_ID, projectId: PROJECT_ID, roomId: ROOM_ID, balanceAfter: '9.40' }]);
     expect(low.gatewayCalls).toHaveLength(0);
     const flat = buildHarness({}, []);
     const flatResult = await read(flat, '100.0000', 0, 'idem-reading-flat-001');
@@ -120,6 +127,7 @@ describe('模拟读数扣费服务（RQ-009 §6.2，无库单测）', () => {
     expect(result).toMatchObject({ deductedAmount: '1.20', balanceAfter: '-0.20', triggeredPowerOff: true, powerState: 'OFF', version: 1 });
     expect(h.gatewayCalls).toEqual([{ kind: 'CUT_OFF', meterId: METER_ID, reason: 'BALANCE_DEPLETED', idempotencyKey: 'idem-reading-0001' }]);
     expect(h.commands[0]).toMatchObject({ commandType: 'CUT_OFF', triggerReason: 'BALANCE_DEPLETED', status: 'SUCCEEDED', gatewayMode: 'SIMULATED_STUB' });
+    expect(h.alertCalls).toEqual([{ kind: 'DEPLETED', id: METER_ID, projectId: PROJECT_ID, roomId: ROOM_ID, balanceAfter: '-0.20' }]);
   });
 
   it('读数回退 400、基准电价待采集 409、非模拟桩 409、CAS 冲突与跨项目 403', async () => {
