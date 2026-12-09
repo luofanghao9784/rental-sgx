@@ -86,6 +86,8 @@ describe('登录表单校验与 Spec 对齐提交封装', () => {
 
     const result = await submitStaffLogin({ username: ' 测试-勿用-员工01 ', password: 'sgx-demo-placeholder' });
     expect(result.sessionId).toBe('sess-demo-01');
+    // 旧契约响应缺少 mustChangePassword 时按 false 归一，登录页才会跳工作台。
+    expect(result.mustChangePassword).toBe(false);
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/v1/auth/login');
@@ -94,6 +96,30 @@ describe('登录表单校验与 Spec 对齐提交封装', () => {
     expect(JSON.parse(String(init.body))).toEqual({ username: '测试-勿用-员工01', password: 'sgx-demo-placeholder' });
     expect(getBoundSessionId()).toBe('sess-demo-01');
     expect(getStoredTokens()).toEqual({ accessToken: 'tok-access-1', refreshToken: 'tok-refresh-1' });
+  });
+
+  it('submitStaffLogin 透传 P-01 §6.2 的 mustChangePassword 强制改密标记', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            sessionId: 'sess-must-change-01',
+            accessToken: 'tok-access-must',
+            refreshToken: 'tok-refresh-must',
+            expiresInSeconds: 900,
+            mustChangePassword: true,
+          },
+          meta: { requestId: 'req-1b', timestamp: '2026-12-08T00:00:00Z', pagination: null },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    const result = await submitStaffLogin({ username: '测试-勿用-员工02', password: 'sgx-demo-placeholder' });
+    expect(result.mustChangePassword).toBe(true);
+    expect(getBoundSessionId()).toBe('sess-must-change-01');
   });
 
   it('账号停用或失败时抛出 ApiClientError 且不建立会话', async () => {

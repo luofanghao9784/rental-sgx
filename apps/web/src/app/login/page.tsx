@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
 import { isPrototypeMode } from '@/components/auth-provider';
 import { LoginForgotPasswordDialog } from '@/components/login-forgot-password-dialog';
+import { resolvePostLoginPath } from '@/lib/change-password';
 import {
   mapLoginError,
   persistLoginTheme, readStoredLoginTheme, resolveInitialLoginTheme,
@@ -77,8 +78,9 @@ export default function LoginPage() {
     setSubmitting(true);
     setNotice(null);
     try {
-      await submitStaffLogin({ username: account, password });
-      router.push('/dashboard');
+      const result = await submitStaffLogin({ username: account, password });
+      // #402：首次登录（或管理员重置后）必须先完成强制改密。
+      router.push(resolvePostLoginPath({ mustChangePassword: result.mustChangePassword }));
     } catch (err) {
       // P-01 §6.3：按错误码映射为固定中文提示，未知异常与网络异常分开兜底。
       setNotice({ tone: 'error', text: mapLoginError(err).text });
