@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Bill, BillLine, Contract, Prisma } from '@prisma/client';
+import type { Bill, BillLine, Collection, Contract, Prisma } from '@prisma/client';
 import { CLOCK_PORT, formatShanghaiDate, type ClockPort } from '@sgx/domain-rules/clock';
 import { toMoneyStr } from '@sgx/domain-rules/money';
 import { AuditLogWriter, type AuditEventInput } from '../audit/audit-log.writer';
 import { decryptPii } from '../auth/auth-crypto';
-import { PG_ADVISORY_XACT_LOCK_SQL } from '../common/concurrency';
+import { InMemoryIdempotencyStore, PG_ADVISORY_XACT_LOCK_SQL } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
+import { maskName } from '@sgx/domain-rules/masking';
+import { addMoney, compareMoney, isZeroMoney, subMoney } from '@sgx/domain-rules/money';
 import { buildQuarterlyBillingSchedule, toShanghaiIsoDate } from './billing.periods';
-import type { GenerateBillsBody } from './billing.schemas';
+import type { CollectBillBody, GenerateBillsBody } from './billing.schemas';
 
 export type BillingProjectScope = { readonly mode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS'; readonly projectIds: readonly string[] };
 
@@ -54,7 +56,40 @@ export interface GenerateBillsResult {
   readonly generated: boolean;
 }
 
+export interface ListBillsResult {
+  readonly bills: readonly BillSummaryView[];
+}
+
+export interface CollectBillContext {
+  readonly actor: BillingActor;
+  readonly body: CollectBillBody;
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+export interface CollectionSummaryView {
+  readonly collectionId: string;
+  readonly billId: string;
+  readonly amount: string;
+  readonly collectionChannel: 'CORPORATE_TRANSFER' | 'ONLINE_PAYMENT' | 'CORPORATE_QR';
+  readonly receivedAmount: string;
+  readonly outstandingAmount: string;
+  readonly status: Bill['status'];
+  readonly version: number;
+}
+
 type BillWithLines = Bill & { readonly billLines: BillLine[] };
+
+function normalizeCollectionAmount(value: string): string {
+  let amount: string;
+  try {
+    amount = toMoneyStr(value);
+  } catch {
+    throw new DomainHttpException(400, 'INVALID_AMOUNT', '收款金额不合法，必须为 Decimal(14,2) 正数');
+  }
+  if (compareMoney(amount, '0') <= 0) throw new DomainHttpException(400, 'INVALID_AMOUNT', '收款金额不合法，必须为 Decimal(14,2) 正数');
+  return amount;
+}
 
 function toIsoDate(iso: string): Date {
   return new Date(`${iso}T00:00:00.000Z`);
@@ -81,6 +116,8 @@ function toBillSummary(bill: BillWithLines): BillSummaryView {
 /** RQ-008 账期出账服务：季付账期生成落库、合同版本 CAS、contract 咨询锁、P-03 bill:generate 同事务审计。 */
 @Injectable()
 export class BillingService {
+  private readonly idempotency = new InMemoryIdempotencyStore();
+
   constructor(
     private readonly prisma: PrismaService,
     @Inject(CLOCK_PORT) private readonly clock: ClockPort,
@@ -101,7 +138,7 @@ export class BillingService {
       roundPartialMonthUp: contract.roundPartialMonthUp,
     });
     const actorName = await this.resolveActorName(ctx.actor.actorId);
-    return this.withAdvisoryLock(contractId, async (tx) => {
+    return this.withAdvisoryLock('contract', contractId, async (tx) => {
       const current = await tx.contract.findUnique({ where: { id: contractId }, select: { version: true } });
       if (!current || current.version !== ctx.body.expectedContractVersion) throw this.versionConflict();
       const existing = await tx.bill.findMany({ where: { contractId }, include: { billLines: true }, orderBy: { periodNo: 'asc' } });
@@ -142,6 +179,94 @@ export class BillingService {
     });
   }
 
+  async listBills(contractId: string, actor: BillingActor): Promise<ListBillsResult> {
+    await this.requireContractInScope(contractId, actor);
+    const bills = await this.prisma.bill.findMany({ where: { contractId }, include: { billLines: true }, orderBy: [{ periodNo: 'asc' }] });
+    return { bills: bills.map(toBillSummary) };
+  }
+
+  async collectBill(billId: string, ctx: CollectBillContext): Promise<CollectionSummaryView> {
+    const bill = await this.requireBillInScope(billId, ctx.actor);
+    const amount = normalizeCollectionAmount(ctx.body.amount);
+    const scope = `bill:collect:${billId}`;
+    const replay = await this.idempotency.find<CollectionSummaryView>(scope, ctx.idempotencyKey);
+    if (replay) {
+      if (replay.result.amount !== amount || replay.result.collectionChannel !== ctx.body.collectionChannel) {
+        throw new DomainHttpException(409, 'CONFLICT', '同一幂等键携带了不同的收款内容');
+      }
+      return replay.result;
+    }
+    const existing = await this.prisma.collection.findFirst({ where: { projectId: bill.projectId, idempotencyKey: ctx.idempotencyKey } });
+    if (existing) {
+      if (toMoneyStr(existing.amount) !== amount || existing.collectionChannel !== ctx.body.collectionChannel) {
+        throw new DomainHttpException(409, 'CONFLICT', '同一幂等键携带了不同的收款内容');
+      }
+      const current = await this.prisma.bill.findUniqueOrThrow({ where: { id: billId } });
+      return this.collectionView(existing, current);
+    }
+    const now = this.clock.now();
+    const actorName = await this.resolveActorName(ctx.actor.actorId);
+    const result = await this.withAdvisoryLock<CollectionSummaryView>('bill', billId, async (tx) => {
+      const current = await tx.bill.findUnique({ where: { id: billId } });
+      if (!current) throw new DomainHttpException(404, 'BILL_NOT_FOUND', '账单不存在');
+      const outstanding = subMoney(current.receivableAmount, addMoney(current.receivedAmount, current.waivedAmount));
+      if (compareMoney(amount, outstanding) > 0) throw new DomainHttpException(400, 'OVERPAY_NOT_SUPPORTED', '收款金额超过当前欠款，不支持超额收款');
+      if (current.version !== ctx.body.expectedVersion) throw new DomainHttpException(409, 'VERSION_CONFLICT', '账单版本冲突，请刷新后重试');
+      const nextReceived = addMoney(current.receivedAmount, amount);
+      const nextOutstanding = subMoney(outstanding, amount);
+      const status: Bill['status'] = isZeroMoney(nextOutstanding) ? 'PAID' : this.isOverdue(current.dueDate, now) ? 'OVERDUE' : 'PARTIAL';
+      const updated = await tx.bill.updateMany({ where: { id: billId, version: ctx.body.expectedVersion }, data: { receivedAmount: nextReceived, status, version: { increment: 1 } } });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'VERSION_CONFLICT', '账单版本冲突，请刷新后重试');
+      const collection = await tx.collection.create({
+        data: {
+          projectId: current.projectId, contractId: current.contractId, billId, amount, collectionChannel: ctx.body.collectionChannel,
+          idempotencyKey: ctx.idempotencyKey, operatorType: 'INTERNAL_STAFF', operatorId: ctx.actor.actorId,
+          operatorNameMasked: maskName(actorName), collectedAt: now,
+        },
+      });
+      await this.audit.record(tx, {
+        actor: { actorType: 'INTERNAL_STAFF', actorId: ctx.actor.actorId, actorName, actorRoles: [...ctx.actor.roles] },
+        actionCode: 'bill:collect', resourceType: 'BILL', resourceId: billId,
+        projectId: current.projectId, roomId: current.roomId,
+        beforeSnapshot: { status: current.status, receivedAmount: toMoneyStr(current.receivedAmount) },
+        afterSnapshot: { status, receivedAmount: toMoneyStr(nextReceived), collectionChannel: ctx.body.collectionChannel },
+        money: { amountBefore: current.receivedAmount, amountAfter: nextReceived },
+        requestId: ctx.requestId, idempotencyKey: ctx.idempotencyKey, outcome: 'SUCCESS',
+      });
+      return {
+        collectionId: collection.id, billId, amount: toMoneyStr(collection.amount), collectionChannel: ctx.body.collectionChannel,
+        receivedAmount: toMoneyStr(nextReceived), outstandingAmount: toMoneyStr(nextOutstanding), status, version: current.version + 1,
+      };
+    });
+    await this.idempotency.save({ scope, key: ctx.idempotencyKey, result, createdAtMs: now.getTime() });
+    return result;
+  }
+
+  private collectionView(collection: Collection, bill: Bill): CollectionSummaryView {
+    const outstanding = subMoney(bill.receivableAmount, addMoney(bill.receivedAmount, bill.waivedAmount));
+    return {
+      collectionId: collection.id, billId: bill.id, amount: toMoneyStr(collection.amount),
+      collectionChannel: collection.collectionChannel, receivedAmount: toMoneyStr(bill.receivedAmount),
+      outstandingAmount: toMoneyStr(outstanding), status: bill.status, version: bill.version,
+    };
+  }
+
+  private isOverdue(dueDate: Date, now: Date): boolean {
+    return formatShanghaiDate(dueDate) < formatShanghaiDate(now);
+  }
+
+  private async requireBillInScope(billId: string, actor: BillingActor): Promise<Bill> {
+    const bill = await this.prisma.bill.findUnique({ where: { id: billId } });
+    if (!bill) {
+      if (actor.projectScope.mode === 'ALL_PROJECTS') throw new DomainHttpException(404, 'BILL_NOT_FOUND', '账单不存在');
+      throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权访问该项目资源');
+    }
+    if (actor.projectScope.mode !== 'ALL_PROJECTS' && !actor.projectScope.projectIds.includes(bill.projectId)) {
+      throw new DomainHttpException(403, 'AUTH_FORBIDDEN', '当前账号无权访问该项目资源');
+    }
+    return bill;
+  }
+
   private versionConflict(): DomainHttpException {
     return new DomainHttpException(409, 'VERSION_CONFLICT', '合同版本冲突，请刷新后重试');
   }
@@ -179,9 +304,9 @@ export class BillingService {
     };
   }
 
-  private withAdvisoryLock<T>(contractId: string, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  private withAdvisoryLock<T>(namespace: string, resourceId: string, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, 'contract', contractId);
+      await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, namespace, resourceId);
       return work(tx);
     });
   }

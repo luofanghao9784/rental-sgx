@@ -33,6 +33,31 @@ export const BillSummarySchema = z.object({
 });
 export type BillSummaryContract = z.infer<typeof BillSummarySchema>;
 
+export const ListBillsResponseSchema = z.object({ bills: z.array(BillSummarySchema) });
+export type ListBillsResponse = z.infer<typeof ListBillsResponseSchema>;
+
+/** POST /api/v1/bills/:billId/collections 请求体（RQ-008 §6.1，金额只收十进制字符串）。 */
+export const CollectBillBodySchema = z
+  .object({
+    amount: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, '金额必须为十进制字符串'),
+    collectionChannel: z.enum(['CORPORATE_TRANSFER', 'ONLINE_PAYMENT', 'CORPORATE_QR']),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CollectBillBody = z.infer<typeof CollectBillBodySchema>;
+
+export const CollectionSummarySchema = z.object({
+  collectionId: z.string().uuid(),
+  billId: z.string().uuid(),
+  amount: z.string().min(1),
+  collectionChannel: z.enum(['CORPORATE_TRANSFER', 'ONLINE_PAYMENT', 'CORPORATE_QR']),
+  receivedAmount: z.string().min(1),
+  outstandingAmount: z.string().min(1),
+  status: z.enum(['UNPAID', 'PARTIAL', 'PAID', 'OVERDUE']),
+  version: z.number().int().nonnegative(),
+});
+export type CollectionSummaryContract = z.infer<typeof CollectionSummarySchema>;
+
 export const GenerateBillsResponseSchema = z.object({
   bills: z.array(BillSummarySchema),
   generated: z.boolean(),
