@@ -1,0 +1,25 @@
+import { DynamicModule, Module } from '@nestjs/common';
+import { CLOCK_PORT, SystemClock, type ClockPort } from '@sgx/domain-rules/clock';
+import { AuditLogWriter } from '../audit/audit-log.writer';
+import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { RbacPermissionGuard } from '../auth/rbac.guards';
+import { PrismaService } from '../common/prisma.service';
+import { InternalBillingController } from './billing.controller';
+import { BillingService } from './billing.service';
+
+export interface BillingModuleOptions {
+  clock?: ClockPort;
+}
+
+@Module({})
+export class BillingModule {
+  static forRoot(options: BillingModuleOptions = {}): DynamicModule {
+    const clock = options.clock ?? new SystemClock();
+    return {
+      module: BillingModule,
+      controllers: [InternalBillingController],
+      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock }, AuditLogWriter, InternalAuthGuard, RbacPermissionGuard, BillingService],
+      exports: [BillingService, CLOCK_PORT],
+    };
+  }
+}
