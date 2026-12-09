@@ -1748,5 +1748,79 @@ model CheckoutRefundRecord {
 
   @@map("checkout_refund_records")
 }
+enum WorkOrderCategory {
+  REPAIR
+}
 
+enum WorkOrderSource {
+  WECHAT_TENANT
+  INTERNAL_STAFF
+}
 
+enum WorkOrderStatus {
+  PENDING_ACCEPTANCE
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum WorkOrderResponsibility {
+  TENANT_LIABILITY
+  LANDLORD_LIABILITY
+}
+
+enum WorkOrderAttachmentStage {
+  REPORT
+  COMPLETION
+}
+
+model WorkOrder {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  orderNo                String                    @unique @map("order_no")
+  orderCategory          WorkOrderCategory         @default(REPAIR) @map("order_category")
+  source                 WorkOrderSource           @map("source")
+  status                 WorkOrderStatus           @default(PENDING_ACCEPTANCE) @map("status")
+  projectId              String                    @map("project_id") @db.Uuid
+  buildingId             String                    @map("building_id") @db.Uuid
+  roomId                 String                    @map("room_id") @db.Uuid
+  contractId             String?                   @map("contract_id") @db.Uuid
+  tenantProfileId        String?                   @map("tenant_profile_id") @db.Uuid
+  description            String                    @map("description")
+  responsibilityType     WorkOrderResponsibility?  @map("responsibility_type")
+  responsibilityReason   String?                   @map("responsibility_reason")
+  judgedByActorType      ActorType?                @map("judged_by_actor_type")
+  judgedByActorId        String?                   @map("judged_by_actor_id")
+  judgedByNameMasked     String?                   @map("judged_by_name_masked")
+  judgedAt               DateTime?                 @map("judged_at") @db.Timestamptz(6)
+  repairFeeAmount        Decimal?                  @map("repair_fee_amount") @db.Decimal(14, 2)
+  assignedStaffId        String?                   @map("assigned_staff_id") @db.Uuid
+  submittedByActorType   ActorType                 @map("submitted_by_actor_type")
+  submittedByActorId     String                    @map("submitted_by_actor_id")
+  submittedAt            DateTime                  @map("submitted_at") @db.Timestamptz(6)
+  acceptedAt             DateTime?                 @map("accepted_at") @db.Timestamptz(6)
+  completedAt            DateTime?                 @map("completed_at") @db.Timestamptz(6)
+  completionNote         String?                   @map("completion_note")
+  idempotencyKey         String                    @map("idempotency_key")
+  version                Int                       @default(0) @map("version")
+  createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  attachments            WorkOrderAttachment[]
+
+  @@unique([projectId, submittedByActorType, submittedByActorId, idempotencyKey])
+  @@index([projectId, status, submittedAt])
+  @@index([roomId, status])
+  @@index([tenantProfileId, submittedAt])
+  @@map("work_orders")
+}
+
+model WorkOrderAttachment {
+  id          String                   @id @default(uuid()) @db.Uuid
+  workOrderId String                   @map("work_order_id") @db.Uuid
+  projectId   String                   @map("project_id") @db.Uuid
+  fileId      String                   @unique @map("file_id") @db.Uuid
+  stage       WorkOrderAttachmentStage @map("stage")
+  createdAt   DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  workOrder   WorkOrder                @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  @@index([workOrderId, stage])
+  @@map("work_order_attachments")
+}
