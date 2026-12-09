@@ -12,6 +12,7 @@ import { ContractParamsService } from './contract-params.service';
 import { CONTRACT_IDEMPOTENCY_STORE, ContractParamsWriteService } from './contract-params-write.service';
 import { ContractWriteService } from './contract-write.service';
 import { HousingFilingService } from './housing-filing.service';
+import { PoliceFilingService } from './police-filing.service';
 
 export interface ContractsModuleOptions {
   clock?: ClockPort;
@@ -33,6 +34,7 @@ export class ContractsModule {
         ContractParamsWriteService,
         ContractWriteService,
         HousingFilingService,
+        PoliceFilingService,
         FileAssetBindingService,
         { provide: CONTRACT_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },

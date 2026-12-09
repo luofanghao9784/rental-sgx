@@ -44,6 +44,14 @@ export const housingFilingTransitionBodySchema = z.object({
 }).strict();
 export type HousingFilingTransitionBody = z.infer<typeof housingFilingTransitionBodySchema>;
 
+// RQ-006 §4.2/§6.1：公安备案只记状态；status 先按字符串接收，非法枚举由服务层统一返回 POLICE_FILING_STATUS_INVALID。
+export const policeFilingUpdateBodySchema = z.object({
+  status: z.string().trim().min(1).max(50),
+  reason: z.string().trim().min(1).max(500),
+  expectedVersion: z.number().int().min(0),
+}).strict();
+export type PoliceFilingUpdateBody = z.infer<typeof policeFilingUpdateBodySchema>;
+
 export const createContractBodySchema = z.object({
   roomId: z.string().uuid(),
   tenantId: z.string().uuid(),
