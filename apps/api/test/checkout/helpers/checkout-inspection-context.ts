@@ -118,15 +118,20 @@ export async function startCheckoutInspectionContext(prefix: string): Promise<Ch
     const contractA = await contract(projectA.id, roomA.id, tenant.id, '测试-勿用-N-' + suffix + '-1', '2026-12-09');
     const contractLocked = await contract(projectA.id, roomA2.id, tenant.id, '测试-勿用-N-' + suffix + '-2', '2027-01-09');
     const contractB = await contract(projectB.id, roomB.id, tenantB.id, '测试-勿用-N-' + suffix + '-3', '2027-01-09');
-    const order = (projectId: string, roomId: string, contractId: string, no: string, status: 'APPLIED' | 'IN_APPROVAL') => prisma.checkoutOrder.create({
+    const order = (projectId: string, roomId: string, contractId: string, no: string, status: 'APPLIED' | 'IN_APPROVAL', currentApprovalNode?: number) => prisma.checkoutOrder.create({
       data: {
         checkoutNo: 'CO-' + no, projectId, roomId, contractId, checkoutType: 'NORMAL', applyDate: new Date('2026-12-08'),
         expectedDate: new Date('2026-12-09'), noticeDays: 1, earlyTermination: true, amountPendingConfirm: false, status, version: 0,
+        ...(currentApprovalNode === undefined ? {} : { currentApprovalNode }),
       },
     });
     const checkout = await order(projectA.id, roomA.id, contractA.id, suffix + '-1', 'APPLIED');
-    const locked = await order(projectA.id, roomA2.id, contractLocked.id, suffix + '-2', 'IN_APPROVAL');
+    const locked = await order(projectA.id, roomA2.id, contractLocked.id, suffix + '-2', 'IN_APPROVAL', 1);
     const cross = await order(projectB.id, roomB.id, contractB.id, suffix + '-3', 'APPLIED');
+    const approvalRoles = ['LEASING', 'BUSINESS_MANAGER', 'REGIONAL_MANAGER', 'FINANCE'] as const;
+    await prisma.checkoutApprovalNode.createMany({
+      data: approvalRoles.map((roleCode, index) => ({ projectId: projectA.id, checkoutId: locked.id, nodeOrder: index + 1, roleCode, version: 0 })),
+    });
     return { projectId: projectA.id, roomId: roomA.id, contractId: contractA.id, checkoutId: checkout.id, lockedCheckoutId: locked.id, crossProjectCheckoutId: cross.id };
   };
   const createFileAsset: CheckoutInspectionContext['createFileAsset'] = async (projectId) => {
