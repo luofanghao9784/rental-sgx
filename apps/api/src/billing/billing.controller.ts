@@ -1,0 +1,39 @@
+import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import type { InternalActorContext } from '../auth/auth.constants';
+import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { RequirePermission } from '../auth/rbac.guards';
+import { extractIdempotencyKey } from '../common/concurrency';
+import { DomainHttpException } from '../common/http-envelope';
+import { UuidSchema } from '../files/files.schemas';
+import { GenerateBillsBodySchema } from './billing.schemas';
+import { BillingService, type BillingActor } from './billing.service';
+
+function resolveRequestId(request: FastifyRequest): string {
+  return request.id || String(request.headers['x-request-id'] ?? 'req-local');
+}
+
+function requireBillingActor(request: FastifyRequest): BillingActor {
+  const actor = (request as FastifyRequest & { actor?: InternalActorContext }).actor;
+  if (!actor || actor.actorType !== 'INTERNAL_STAFF') throw new DomainHttpException(401, 'AUTH_UNAUTHORIZED', '未提供有效认证凭据');
+  return { actorType: 'INTERNAL_STAFF', actorId: actor.staffId, roles: actor.roles, projectScope: actor.projectScope };
+}
+
+@Controller('api/v1')
+@UseGuards(InternalAuthGuard)
+export class InternalBillingController {
+  constructor(private readonly billing: BillingService) {}
+
+  @Post('contracts/:contractId/bills/generate')
+  @HttpCode(201)
+  @RequirePermission('billing:generate')
+  generateBills(@Param('contractId') contractId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = GenerateBillsBodySchema.parse(body);
+    return this.billing.generateBills(UuidSchema.parse(contractId), {
+      actor: requireBillingActor(request),
+      body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers),
+      requestId: resolveRequestId(request),
+    });
+  }
+}
