@@ -23,3 +23,26 @@ export const checkoutApplicationSchema = z
   .strict();
 
 export type CheckoutApplicationInput = z.infer<typeof checkoutApplicationSchema>;
+
+export const checkoutInspectionItemSchema = z
+  .object({
+    handoverItemId: z.string().uuid().optional(),
+    itemName: z.string().trim().min(1).max(200),
+    isIntact: z.boolean(),
+    damageAmount: z.string().trim().min(1).max(32),
+    evidenceFileId: z.string().uuid().optional(),
+    remark: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
+export const checkoutInspectionSchema = z
+  .object({
+    inspectedDate: z.string().trim().refine(isNaturalDate, { message: 'inspectedDate 必须是自然日期 YYYY-MM-DD' }),
+    meterReading: z.string().trim().max(32).optional(),
+    items: z.array(checkoutInspectionItemSchema).max(200).default([]),
+    reinspectReason: z.string().trim().max(200).optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type CheckoutInspectionInput = z.infer<typeof checkoutInspectionSchema>;
