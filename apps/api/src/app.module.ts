@@ -3,6 +3,7 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { CheckoutModule } from './checkout/checkout.module';
+import { ContractsModule } from './contracts/contracts.module';
 import { GlobalHttpExceptionFilter, ResponseEnvelopeInterceptor } from './common/http-envelope';
 import { PrismaService } from './common/prisma.service';
 import { FilesModule } from './files/files.module';
@@ -15,7 +16,7 @@ import { TenantModule } from './tenant/tenant.module';
 import { WorkOrderModule } from './work-order/work-order.module';
 
 @Module({
-  imports: [AuditModule.forRoot(), AuthModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PricingModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot(), WorkOrderModule.forRoot(), CheckoutModule.forRoot()],
+  imports: [AuditModule.forRoot(), AuthModule.forRoot(), CheckoutModule.forRoot(), ContractsModule.forRoot(), FilesModule.forRoot(), NotificationModule.forRoot(), PricingModule.forRoot(), PropertyModule.forRoot(), RoomLifecycleModule.forRoot(), TenantModule.forRoot(), WorkOrderModule.forRoot()],
   controllers: [HealthController],
   providers: [
     PrismaService,
