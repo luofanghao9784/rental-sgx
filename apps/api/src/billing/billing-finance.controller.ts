@@ -6,7 +6,8 @@ import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { EnterpriseBillBodySchema, InvoiceMarkBodySchema, LandlordPayableBodySchema } from './billing-finance.schemas';
+import { EnterpriseBillBodySchema, EnterpriseCollectionBodySchema, InvoiceMarkBodySchema, LandlordPayableBodySchema } from './billing-finance.schemas';
+import { BillingEnterpriseCollectionService } from './billing-enterprise-collection.service';
 import { BillingEnterpriseBillService } from './billing-enterprise-bill.service';
 import { BillingFinanceService } from './billing-finance.service';
 import { BillingLandlordPayableService } from './billing-landlord-payable.service';
@@ -30,6 +31,7 @@ export class InternalBillingFinanceController {
     private readonly finance: BillingFinanceService,
     private readonly landlordPayable: BillingLandlordPayableService,
     private readonly enterpriseBill: BillingEnterpriseBillService,
+    private readonly enterpriseCollection: BillingEnterpriseCollectionService,
   ) {}
 
   @Patch('bills/:billId/invoice-mark')
@@ -71,6 +73,18 @@ export class InternalBillingFinanceController {
   createEnterpriseBill(@Param('projectId') projectId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
     const payload = EnterpriseBillBodySchema.parse(body);
     return this.enterpriseBill.createConsolidatedBill(UuidSchema.parse(projectId), {
+      actor: requireBillingActor(request), body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers), requestId: resolveRequestId(request),
+    });
+  }
+
+  @Post('projects/:projectId/enterprise-bills/collections')
+  @HttpCode(201)
+  @RequirePermission('enterprise_bill:manage')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  collectEnterpriseBill(@Param('projectId') projectId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = EnterpriseCollectionBodySchema.parse(body);
+    return this.enterpriseCollection.collectEmployeePayment(UuidSchema.parse(projectId), {
       actor: requireBillingActor(request), body: payload,
       idempotencyKey: extractIdempotencyKey(request.headers), requestId: resolveRequestId(request),
     });
