@@ -1,12 +1,18 @@
-import { Controller, Get, Param, UseGuards } from '@nestjs/common';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { Body, Controller, Get, Param, Put, Req, UseGuards } from '@nestjs/common';
+import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
+import { extractIdempotencyKey } from '../common/concurrency';
 import { ContractParamsService, type ContractParamsPayload } from './contract-params.service';
+import { ContractParamsWriteService } from './contract-params-write.service';
+import { contractParamsUpdateBodySchema } from './contract.schemas';
 
 @Controller('api/v1')
 @UseGuards(InternalAuthGuard)
 export class ContractController {
-  constructor(private readonly contractParamsService: ContractParamsService) {}
+  constructor(
+    private readonly contractParamsService: ContractParamsService,
+    private readonly contractParamsWriteService: ContractParamsWriteService,
+  ) {}
 
   // RQ-006 §6.1：最新合同参数配置与版本流水；contract:read + 项目范围守卫（跨项目统一 403 AUTH_FORBIDDEN）。
   @Get('projects/:projectId/contract-params')
@@ -14,5 +20,14 @@ export class ContractController {
   @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
   async getProjectContractParams(@Param('projectId') projectId: string): Promise<ContractParamsPayload> {
     return this.contractParamsService.getProjectContractParams(projectId);
+  }
+
+  // RQ-006 §5.2：写接口强制 Idempotency-Key（≥16）+ expectedVersion CAS + 同事务版本流水/审计。
+  @Put('projects/:projectId/contract-params')
+  @RequirePermission('contract:write')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async updateProjectContractParams(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown): Promise<ContractParamsPayload> {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.contractParamsWriteService.updateProjectContractParams(projectId, contractParamsUpdateBodySchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 }
