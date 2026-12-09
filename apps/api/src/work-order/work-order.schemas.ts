@@ -20,6 +20,15 @@ export const AcceptWorkOrderBodySchema = z
   .strict();
 export type AcceptWorkOrderBody = z.infer<typeof AcceptWorkOrderBodySchema>;
 
+export const ListWorkOrdersQuerySchema = z
+  .object({
+    status: WorkOrderStatusSchema.optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+export type ListWorkOrdersQuery = z.infer<typeof ListWorkOrdersQuerySchema>;
+
 export const CompleteWorkOrderBodySchema = z
   .object({
     expectedVersion: z.number().int().nonnegative(),

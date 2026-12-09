@@ -86,6 +86,16 @@ export const TBD_TENANT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   row('tenant:read', '#12', [ALLOW, PENDING, PENDING, PENDING]),
 ];
 
+/**
+ * RQ-010 §3.2 repair:* 待签字扩展层（TBD-RQ010-03 未拍板，D1 决策先全 PENDING）：不扩 RUNTIME 常量长度，
+ * 经 LOOKUP_PERMISSION_MATRIX 参与运行时判定（fail-closed 403），签字后再迁入已签字矩阵。
+ */
+export const TBD_REPAIR_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('repair:read', '#17', [PENDING, PENDING, PENDING, PENDING]),
+  row('repair:create_internal', '#17', [PENDING, PENDING, PENDING, PENDING]),
+  row('repair:judge_responsibility', '#17', [PENDING, PENDING, PENDING, PENDING]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
@@ -93,8 +103,8 @@ export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [..
 export const RUNTIME_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...EVALUATED_PERMISSION_MATRIX, ...TBD_FILE_PERMISSION_MATRIX];
 export const PERMISSION_OPERATION_CODES: readonly string[] = PERMISSION_MATRIX.map((entry) => entry.operationCode);
 
-/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
-const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...RUNTIME_PERMISSION_MATRIX, ...TBD_TENANT_PERMISSION_MATRIX];
+/** 运行时判定查找表：已登记 RUNTIME 行 + RQ-005 tenant:read / RQ-010 repair:* 待签字扩展行（RUNTIME 常量长度保持既有断言值 28）。 */
+const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...RUNTIME_PERMISSION_MATRIX, ...TBD_TENANT_PERMISSION_MATRIX, ...TBD_REPAIR_PERMISSION_MATRIX];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
   return LOOKUP_PERMISSION_MATRIX.find((entry) => entry.operationCode === operationCode);
