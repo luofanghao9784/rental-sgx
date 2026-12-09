@@ -35,6 +35,11 @@ import {
   CHANGE_PASSWORD_FIRST_LOGIN_PATH,
   shouldRedirectToForcedChangePassword,
 } from '@/lib/change-password';
+import {
+  resolveInitialAuthStatus,
+  resolveRoleLabels,
+  resolveShellChrome,
+} from '@/lib/app-shell-chrome';
 import { isPrototypeMode, useAuth, type AuthProfile } from './auth-provider';
 import { NotificationCenterDrawer } from './notification-center-drawer';
 import { useWorkspaceTabs } from './workspace-tabs-provider';
@@ -206,8 +211,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const staffAccess = resolveStaffAccess(staffRoleCodes);
   const current = activeHref(pathname, staffAccess);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // #403：客户端挂载标记。首屏统一输出稳定 loading 占位（服务端与 hydration 一致），
+  // 同时真实模式的「修改密码」入口等客户端 chrome 等挂载后再展示。
+  const [mounted, setMounted] = useState(false);
   const tabBarRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -234,6 +246,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace(CHANGE_PASSWORD_FIRST_LOGIN_PATH);
     }
   }, [prototypeMode, profile?.mustChangePassword, pathname, router]);
+
+  // #403：真实模式隐藏「基准今天」「重置演示」等原型控件；原型模式行为保持不变。
+  const chrome = resolveShellChrome({ prototypeMode, mounted });
+  // 真实模式首屏一律输出稳定 loading 占位，避免服务端匿名态与客户端 loading 态不一致（React #418）。
+  const shellStatus = prototypeMode ? status : resolveInitialAuthStatus(status, mounted);
+  // 真实模式顶栏展示员工真实角色中文标签（映射缺失回退原始 code / 「内部员工」）。
+  const realRoleLabels = prototypeMode ? [] : resolveRoleLabels(staffRoleCodes);
 
   if (pathname.startsWith('/login') || pathname.startsWith('/change-password')) {
     return <div className="mw-workspace-bg min-h-dvh">{children}</div>;
@@ -264,41 +283,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             </span>
           </Link>
-          <span className="mw-env-tag hidden sm:inline-flex">原型 · 测试-勿用</span>
+          {prototypeMode ? (
+            <span className="mw-env-tag hidden sm:inline-flex">原型 · 测试-勿用</span>
+          ) : (
+            mounted && (
+              <span className="mw-env-tag hidden sm:inline-flex" data-testid="app-shell-real-role">
+                {realRoleLabels.join(' / ')}
+              </span>
+            )
+          )}
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="hidden items-center gap-1.5 text-[12.5px] text-mw-ink2 lg:flex">
-            <Calendar className="h-3.5 w-3.5 text-mw-ink3" />
-            <span className="whitespace-nowrap">基准今天</span>
-            <input
-              type="date"
-              aria-label="基准今天"
-              data-testid="prototype-today"
-              value={today}
-              onChange={(event) => {
-                const next = event.target.value;
-                if (isDateStr(next)) setToday(next);
-              }}
-              className="mw-input h-8 w-[138px] px-2 text-[12.5px]"
-            />
-          </label>
-          <span className="mx-1 hidden h-4 w-px bg-mw-border lg:block" aria-hidden="true" />
-          <Link href="/login" className="mw-btn mw-btn-outline h-8" data-testid="app-shell-role">
-            <UserCog className="h-3.5 w-3.5 text-mw-ink3" />
-            <span className="hidden sm:inline">{roleName(role)}</span>
-          </Link>
-          <button
-            type="button"
-            onClick={resetDemo}
-            className="mw-btn mw-btn-outline h-8"
-            data-testid="app-shell-reset"
-            title="重置演示数据"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-mw-ink3" />
-            <span className="hidden md:inline">重置演示</span>
-          </button>
-          {!prototypeMode && (
+          {chrome.showPrototypeToday && (
+            <>
+              <label className="hidden items-center gap-1.5 text-[12.5px] text-mw-ink2 lg:flex">
+                <Calendar className="h-3.5 w-3.5 text-mw-ink3" />
+                <span className="whitespace-nowrap">基准今天</span>
+                <input
+                  type="date"
+                  aria-label="基准今天"
+                  data-testid="prototype-today"
+                  value={today}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (isDateStr(next)) setToday(next);
+                  }}
+                  className="mw-input h-8 w-[138px] px-2 text-[12.5px]"
+                />
+              </label>
+              <span className="mx-1 hidden h-4 w-px bg-mw-border lg:block" aria-hidden="true" />
+            </>
+          )}
+          {chrome.showRoleLink && (
+            <Link href="/login" className="mw-btn mw-btn-outline h-8" data-testid="app-shell-role">
+              <UserCog className="h-3.5 w-3.5 text-mw-ink3" />
+              <span className="hidden sm:inline">{roleName(role)}</span>
+            </Link>
+          )}
+          {chrome.showResetDemo && (
+            <button
+              type="button"
+              onClick={resetDemo}
+              className="mw-btn mw-btn-outline h-8"
+              data-testid="app-shell-reset"
+              title="重置演示数据"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-mw-ink3" />
+              <span className="hidden md:inline">重置演示</span>
+            </button>
+          )}
+          {chrome.showChangePassword && (
             <Link
               href="/change-password"
               className="mw-btn mw-btn-outline h-8"
@@ -343,14 +378,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             <NavList current={current} staffAccess={staffAccess} onOpen={openTab} />
           </div>
-          <div className="border-t border-mw-line p-3">
-            <div className="flex items-center justify-between rounded-mw-md bg-mw-surfaceSubtle px-2.5 py-2">
-              <span className="text-[12px] text-mw-ink3">原型版本</span>
-              <span className="rounded-mw-sm bg-mw-surface px-1.5 py-0.5 text-[12px] font-medium tabular-nums text-mw-ink2">
-                M0 · v0.1
-              </span>
+          {prototypeMode && (
+            <div className="border-t border-mw-line p-3">
+              <div className="flex items-center justify-between rounded-mw-md bg-mw-surfaceSubtle px-2.5 py-2">
+                <span className="text-[12px] text-mw-ink3">原型版本</span>
+                <span className="rounded-mw-sm bg-mw-surface px-1.5 py-0.5 text-[12px] font-medium tabular-nums text-mw-ink2">
+                  M0 · v0.1
+                </span>
+              </div>
             </div>
-          </div>
+          )}
         </nav>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -387,9 +424,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <main ref={mainRef} className="mw-page-enter min-h-0 flex-1 overflow-y-auto p-4 md:p-5 xl:p-6">
             <div className="mx-auto flex w-full max-w-[1680px] flex-col">
-              {status === 'authenticated' ? (
+              {shellStatus === 'authenticated' ? (
                 children
-              ) : status === 'loading' ? (
+              ) : shellStatus === 'loading' ? (
                 <p className="text-[12.5px] text-mw-ink3">正在读取登录身份…</p>
               ) : (
                 <div className="mw-card mx-auto mt-16 max-w-md p-8 text-center">
