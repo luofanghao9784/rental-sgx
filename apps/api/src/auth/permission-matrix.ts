@@ -116,6 +116,10 @@ export const TBD_CONTRACT_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = 
   row('contract:police_filing', '#13', [ALLOW, DENY, PENDING, PENDING]),
 ];
 
+export const TBD_CHECKOUT_READ_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
+  row('checkout:read', '#18', [ALLOW, ALLOW, ALLOW, ALLOW]),
+];
+
 /** #260 已登记的判定矩阵：P-01 已固化 22 行 + project:create 扩展行（长度被既有测试锁定，保持 23）。 */
 export const EVALUATED_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [...PERMISSION_MATRIX, ...TBD_PERMISSION_MATRIX];
 
@@ -139,6 +143,7 @@ const LOOKUP_PERMISSION_MATRIX: readonly PermissionMatrixEntry[] = [
   ...TBD_CHECKOUT_PERMISSION_MATRIX,
   ...TBD_CONTRACT_PERMISSION_MATRIX,
   ...TBD_BILLING_PERMISSION_MATRIX,
+  ...TBD_CHECKOUT_READ_PERMISSION_MATRIX,
 ];
 
 export function getMatrixEntry(operationCode: string): PermissionMatrixEntry | undefined {
