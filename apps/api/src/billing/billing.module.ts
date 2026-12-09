@@ -5,6 +5,8 @@ import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { RbacPermissionGuard } from '../auth/rbac.guards';
 import { PrismaService } from '../common/prisma.service';
 import { InternalBillingController } from './billing.controller';
+import { InternalBillingFinanceController } from './billing-finance.controller';
+import { BillingFinanceService } from './billing-finance.service';
 import { BillingService } from './billing.service';
 
 export interface BillingModuleOptions {
@@ -17,8 +19,8 @@ export class BillingModule {
     const clock = options.clock ?? new SystemClock();
     return {
       module: BillingModule,
-      controllers: [InternalBillingController],
-      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock }, AuditLogWriter, InternalAuthGuard, RbacPermissionGuard, BillingService],
+      controllers: [InternalBillingController, InternalBillingFinanceController],
+      providers: [PrismaService, { provide: CLOCK_PORT, useValue: clock }, AuditLogWriter, InternalAuthGuard, RbacPermissionGuard, BillingService, BillingFinanceService],
       exports: [BillingService, CLOCK_PORT],
     };
   }
