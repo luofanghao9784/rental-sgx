@@ -32,6 +32,7 @@ const contractIsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必
 );
 
 export const contractLeaseModeSchema = z.enum(['INDIVIDUAL', 'ENTERPRISE']);
+export const contractIdSchema = z.string().uuid();
 
 export const createContractBodySchema = z.object({
   roomId: z.string().uuid(),
