@@ -15,6 +15,9 @@ export interface PricingPolicyContext {
   layoutType?: Exclude<LayoutScopeKey, 'ALL'> | null;
 }
 
+/** 只读策略解析可复用事务客户端（房间定价写路径在锁内解析，避免读到未提交前的旧规则）。 */
+type PolicyReadClient = Pick<PrismaService, 'project' | 'pricingRule'>;
+
 export interface PricingRuleListPayload {
   projectId: string;
   ruleKey: string;
@@ -62,13 +65,13 @@ export class PricingReadService {
   }
 
   /** 按项目 + 房间上下文解析有效定价策略；fallback 采用项目首批公示单价区间（RQ-003 §4.2）。 */
-  async resolvePolicy(projectId: string, context: PricingPolicyContext): Promise<EffectivePricingPolicy> {
-    const project = await this.prisma.project.findUnique({
+  async resolvePolicy(projectId: string, context: PricingPolicyContext, client: PolicyReadClient = this.prisma): Promise<EffectivePricingPolicy> {
+    const project = await client.project.findUnique({
       where: { id: projectId },
       select: { id: true, firstBatchPriceLow: true, firstBatchPriceHigh: true },
     });
     if (!project) throw new DomainHttpException(404, 'PROJECT_NOT_FOUND', '项目不存在');
-    const rules = await this.prisma.pricingRule.findMany({ where: { projectId, ruleKey: RENT_PRICE_CAP_RULE_KEY }, orderBy: { createdAt: 'asc' } });
+    const rules = await client.pricingRule.findMany({ where: { projectId, ruleKey: RENT_PRICE_CAP_RULE_KEY }, orderBy: { createdAt: 'asc' } });
     return this.buildPolicy(project, rules, context);
   }
 
