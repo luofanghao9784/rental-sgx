@@ -6,7 +6,8 @@ import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { InvoiceMarkBodySchema, LandlordPayableBodySchema } from './billing-finance.schemas';
+import { EnterpriseBillBodySchema, InvoiceMarkBodySchema, LandlordPayableBodySchema } from './billing-finance.schemas';
+import { BillingEnterpriseBillService } from './billing-enterprise-bill.service';
 import { BillingFinanceService } from './billing-finance.service';
 import { BillingLandlordPayableService } from './billing-landlord-payable.service';
 import type { BillingActor } from './billing.service';
@@ -28,6 +29,7 @@ export class InternalBillingFinanceController {
   constructor(
     private readonly finance: BillingFinanceService,
     private readonly landlordPayable: BillingLandlordPayableService,
+    private readonly enterpriseBill: BillingEnterpriseBillService,
   ) {}
 
   @Patch('bills/:billId/invoice-mark')
@@ -60,5 +62,17 @@ export class InternalBillingFinanceController {
   @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
   listLandlordPayable(@Param('projectId') projectId: string, @Req() request: FastifyRequest) {
     return this.landlordPayable.listSettlements(UuidSchema.parse(projectId), requireBillingActor(request));
+  }
+
+  @Post('projects/:projectId/enterprise-bills')
+  @HttpCode(201)
+  @RequirePermission('enterprise_bill:manage')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  createEnterpriseBill(@Param('projectId') projectId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = EnterpriseBillBodySchema.parse(body);
+    return this.enterpriseBill.createConsolidatedBill(UuidSchema.parse(projectId), {
+      actor: requireBillingActor(request), body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers), requestId: resolveRequestId(request),
+    });
   }
 }
