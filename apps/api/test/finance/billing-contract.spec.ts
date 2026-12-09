@@ -5,6 +5,8 @@ import {
   CollectionSummarySchema,
   GenerateBillsBodySchema,
   GenerateBillsResponseSchema,
+  SigningCollectionBodySchema,
+  SigningCollectionResponseSchema,
 } from '../../src/billing/billing.schemas';
 
 const BILL_SAMPLE = {
@@ -71,6 +73,46 @@ describe('RQ-008 账期出账 HTTP 契约（Zod）', () => {
     expect(CollectionSummarySchema.safeParse({ ...sample, collectionChannel: 'CASH' }).success).toBe(false);
     expect(CollectionSummarySchema.safeParse({ ...sample, outstandingAmount: 0 }).success).toBe(false);
     expect(CollectionSummarySchema.safeParse({ ...sample, billId: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('签约合并收款请求体：金额字符串、渠道枚举、合同/账单版本与 expectedBillVersions 约束', () => {
+    const valid = {
+      amount: '4100.00',
+      collectionChannel: 'CORPORATE_TRANSFER',
+      expectedContractVersion: 0,
+      expectedBillVersions: [
+        { billId: BILL_SAMPLE.billId, expectedVersion: 0 },
+        { billId: '33333333-3333-4333-8333-333333333333', expectedVersion: 0 },
+      ],
+    };
+    expect(SigningCollectionBodySchema.parse(valid)).toEqual(valid);
+    expect(SigningCollectionBodySchema.safeParse({ ...valid, expectedBillVersions: [] }).success).toBe(false);
+    expect(SigningCollectionBodySchema.safeParse({ ...valid, expectedBillVersions: [{ billId: 'not-a-uuid', expectedVersion: 0 }] }).success).toBe(false);
+    expect(SigningCollectionBodySchema.safeParse({ ...valid, amount: 4100 }).success).toBe(false);
+    expect(SigningCollectionBodySchema.safeParse({ ...valid, expectedContractVersion: -1 }).success).toBe(false);
+    expect(SigningCollectionBodySchema.safeParse({ ...valid, unknown: true }).success).toBe(false);
+  });
+
+  it('签约合并收款响应契约：合同 id、总金额与逐单收款摘要', () => {
+    const sample = {
+      contractId: '44444444-4444-4444-8444-444444444444',
+      totalAmount: '4100.00',
+      collections: [{
+        collectionId: '55555555-5555-4555-8555-555555555555',
+        billId: BILL_SAMPLE.billId,
+        amount: '3100.00',
+        collectionChannel: 'CORPORATE_TRANSFER',
+        receivedAmount: '3600.00',
+        outstandingAmount: '0.00',
+        status: 'PAID',
+        version: 1,
+      }],
+    };
+    const parsed = SigningCollectionResponseSchema.parse(sample);
+    expect(parsed.collections).toHaveLength(1);
+    expect(parsed.totalAmount).toBe('4100.00');
+    expect(SigningCollectionResponseSchema.safeParse({ ...sample, totalAmount: 4100 }).success).toBe(false);
+    expect(SigningCollectionResponseSchema.safeParse({ ...sample, collections: [{ ...sample.collections[0], amount: -1 }] }).success).toBe(false);
   });
 
   it('出账响应契约：bills 数组 + generated 布尔', () => {
