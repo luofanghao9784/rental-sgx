@@ -15,6 +15,8 @@ export interface AuthProfile {
   projectId: string | null;
   projectName: string | null;
   permissions: string[];
+  /** P-01 §6.2：为 true 时真实模式仅允许先完成自助改密（#402）。 */
+  mustChangePassword?: boolean;
 }
 
 export interface AuthContextValue {

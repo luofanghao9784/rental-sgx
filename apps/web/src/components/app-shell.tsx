@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3,
   Building2,
@@ -14,6 +14,7 @@ import {
   FileText,
   FolderKanban,
   Gauge,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,6 +31,10 @@ import { isDateStr } from '@/prototype/date';
 import { roleName } from '@/prototype/role';
 import { resetDemo, setToday, usePrototypeState } from '@/prototype/store';
 import { normalizeRoleCodes, resolveStaffAccess, STAFF_SETTINGS_PATH, type StaffAccessDecision } from '@/lib/staff-admin';
+import {
+  CHANGE_PASSWORD_FIRST_LOGIN_PATH,
+  shouldRedirectToForcedChangePassword,
+} from '@/lib/change-password';
 import { isPrototypeMode, useAuth, type AuthProfile } from './auth-provider';
 import { NotificationCenterDrawer } from './notification-center-drawer';
 import { useWorkspaceTabs } from './workspace-tabs-provider';
@@ -190,6 +195,7 @@ function NavList({
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { profile, status, signOut } = useAuth();
   const { tabs, activeKey, openTab, closeTab } = useWorkspaceTabs();
   const { today, role } = usePrototypeState();
@@ -216,7 +222,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeTab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeKey]);
 
-  if (pathname.startsWith('/login')) {
+  // #402：真实模式下首次登录未改密前，除改密页外一律重定向回改密页。
+  useEffect(() => {
+    if (
+      shouldRedirectToForcedChangePassword({
+        prototypeMode,
+        mustChangePassword: profile?.mustChangePassword,
+        pathname,
+      })
+    ) {
+      router.replace(CHANGE_PASSWORD_FIRST_LOGIN_PATH);
+    }
+  }, [prototypeMode, profile?.mustChangePassword, pathname, router]);
+
+  if (pathname.startsWith('/login') || pathname.startsWith('/change-password')) {
     return <div className="mw-workspace-bg min-h-dvh">{children}</div>;
   }
 
@@ -279,6 +298,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <RotateCcw className="h-3.5 w-3.5 text-mw-ink3" />
             <span className="hidden md:inline">重置演示</span>
           </button>
+          {!prototypeMode && (
+            <Link
+              href="/change-password"
+              className="mw-btn mw-btn-outline h-8"
+              data-testid="app-shell-change-password"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-mw-ink3" />
+              <span className="hidden sm:inline">修改密码</span>
+            </Link>
+          )}
           <span className="mx-1 hidden h-4 w-px bg-mw-border xl:block" aria-hidden="true" />
           {profile && <NotificationCenterDrawer />}
           {profile ? (

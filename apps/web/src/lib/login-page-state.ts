@@ -13,6 +13,8 @@ export interface StaffLoginResponse {
   accessToken: string;
   refreshToken: string;
   expiresInSeconds: number;
+  /** P-01 §6.2：管理员建档 / 重置密码后的首次登录必须改密。 */
+  mustChangePassword: boolean;
 }
 
 export function readStoredLoginTheme(storage?: Pick<Storage, 'getItem'> | null): LoginTheme | null {
@@ -126,5 +128,6 @@ export async function submitStaffLogin(input: {
     body: { username: input.username.trim(), password: input.password },
   });
   startAuthSession(response.data.sessionId, response.data.accessToken, response.data.refreshToken);
-  return response.data;
+  // 兼容旧契约（未返回 mustChangePassword）时按 false 处理，避免页面按 undefined 分支跳转。
+  return { ...response.data, mustChangePassword: response.data.mustChangePassword === true };
 }

@@ -293,4 +293,37 @@ describe('真实模式账号密码表单提交（#165）', () => {
       root.unmount();
     });
   });
+
+  it('mustChangePassword=true 时跳转 /change-password?reason=first-login 且不清会话（#402）', async () => {
+    process.env.NEXT_PUBLIC_PROTOTYPE_MODE = 'false';
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            sessionId: 'sess-real-must-change',
+            accessToken: 'tok-access-must-change',
+            refreshToken: 'tok-refresh-must-change',
+            expiresInSeconds: 900,
+            mustChangePassword: true,
+          },
+          meta: { requestId: 'req-login-3', timestamp: '2026-12-08T00:00:00Z', pagination: null },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ) as unknown as typeof fetch;
+
+    const { container, root } = await mountLoginPage();
+    await fillCredentials(container, '测试-勿用-员工03', 'sgx-demo-placeholder');
+    await clickSubmit(container);
+    await flushAsyncWork();
+
+    expect(pushMock).toHaveBeenCalledWith('/change-password?reason=first-login');
+    expect(pushMock).not.toHaveBeenCalledWith('/dashboard');
+    expect(getBoundSessionId()).toBe('sess-real-must-change');
+
+    await act(async () => {
+      root.unmount();
+    });
+  });
 });
