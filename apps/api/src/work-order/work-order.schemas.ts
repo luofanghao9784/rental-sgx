@@ -37,3 +37,13 @@ export const CompleteWorkOrderBodySchema = z
   })
   .strict();
 export type CompleteWorkOrderBody = z.infer<typeof CompleteWorkOrderBodySchema>;
+
+export const JudgeResponsibilityBodySchema = z
+  .object({
+    responsibilityType: WorkOrderResponsibilitySchema,
+    responsibilityReason: z.string().trim().min(1).max(500),
+    repairFeeAmount: z.string().trim().min(1).optional(),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict();
+export type JudgeResponsibilityBody = z.infer<typeof JudgeResponsibilityBodySchema>;

@@ -5,16 +5,21 @@ import { CLOCK_PORT, type ClockPort } from '@sgx/domain-rules/clock';
 import { toMoneyStr } from '@sgx/domain-rules/money';
 import { AuditLogWriter, type AuditEventInput } from '../audit/audit-log.writer';
 import { decryptPii } from '../auth/auth-crypto';
+import { maskName } from '@sgx/domain-rules/masking';
 import { InMemoryIdempotencyStore, PG_ADVISORY_XACT_LOCK_SQL } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import {
+  assertJudgementAllowed,
+  assertJudgementConsistent,
   assertWorkOrderCompletable,
   assertWorkOrderTransition,
   formatWorkOrderNo,
+  normalizeRepairFeeAmount,
+  type JudgementSnapshot,
 } from './work-order.state';
-import type { AcceptWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, ListWorkOrdersQuery } from './work-order.schemas';
+import type { AcceptWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, JudgeResponsibilityBody, ListWorkOrdersQuery } from './work-order.schemas';
 
 export interface WorkOrderActor {
   readonly actorType: 'INTERNAL_STAFF' | 'EXTERNAL_SUBJECT';
@@ -36,6 +41,15 @@ export interface ChangeWorkOrderContext {
   readonly workOrderId: string;
   readonly actor: WorkOrderActor;
   readonly body: AcceptWorkOrderBody & CompleteWorkOrderBody;
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+export interface JudgeWorkOrderContext {
+  readonly projectId: string;
+  readonly workOrderId: string;
+  readonly actor: WorkOrderActor;
+  readonly body: JudgeResponsibilityBody;
   readonly idempotencyKey: string;
   readonly requestId: string;
 }
@@ -170,6 +184,47 @@ export class WorkOrderService {
       const next = await this.requireScopedOrder(tx, ctx.projectId, ctx.workOrderId);
       await this.audit.record(tx, this.auditEvent(ctx.actor, actorName, 'repair:complete', ctx.workOrderId, ctx.projectId, next.roomId, { status: order.status }, { status: next.status, completedAt: next.completedAt?.toISOString() ?? null, completionNote: next.completionNote ?? null }, ctx.requestId, ctx.idempotencyKey, null));
       return toSummary(next);
+    });
+    await this.idempotency.save({ scope, key: ctx.idempotencyKey, result, createdAtMs: now.getTime() });
+    return result;
+  }
+
+  async judgeWorkOrder(ctx: JudgeWorkOrderContext): Promise<WorkOrderSummary> {
+    const scope = `work_order:judge:${ctx.workOrderId}`;
+    const replay = await this.idempotency.find<WorkOrderSummary>(scope, ctx.idempotencyKey);
+    if (replay) return replay.result;
+    const now = this.clock.now();
+    const actorName = await this.resolveActorName(ctx.actor);
+    const judgedByNameMasked = maskName(actorName);
+    const fee = normalizeRepairFeeAmount(ctx.body.repairFeeAmount);
+    const next: JudgementSnapshot = { responsibilityType: ctx.body.responsibilityType, responsibilityReason: ctx.body.responsibilityReason, repairFeeAmount: fee };
+    const result = await this.withAdvisoryLock(ctx.workOrderId, async (tx) => {
+      const order = await this.requireScopedOrder(tx, ctx.projectId, ctx.workOrderId);
+      assertJudgementAllowed(order.status);
+      if (order.responsibilityType !== null) {
+        assertJudgementConsistent(
+          { responsibilityType: order.responsibilityType, responsibilityReason: order.responsibilityReason ?? '', repairFeeAmount: order.repairFeeAmount === null ? null : toMoneyStr(order.repairFeeAmount) },
+          next,
+        );
+        return toSummary(order);
+      }
+      const updated = await tx.workOrder.updateMany({
+        where: { id: ctx.workOrderId, projectId: ctx.projectId, status: 'IN_PROGRESS', version: ctx.body.expectedVersion },
+        data: {
+          responsibilityType: ctx.body.responsibilityType,
+          responsibilityReason: ctx.body.responsibilityReason,
+          judgedByActorType: ctx.actor.actorType,
+          judgedByActorId: ctx.actor.actorId,
+          judgedByNameMasked,
+          judgedAt: now,
+          repairFeeAmount: fee,
+          version: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '工单版本冲突，请刷新后重试');
+      const after = await this.requireScopedOrder(tx, ctx.projectId, ctx.workOrderId);
+      await this.audit.record(tx, this.auditEvent(ctx.actor, actorName, 'repair:judge_responsibility', ctx.workOrderId, ctx.projectId, after.roomId, { status: order.status }, { status: after.status, responsibilityType: after.responsibilityType, responsibilityReason: after.responsibilityReason, repairFeeAmount: fee, judgedByNameMasked, judgedAt: now.toISOString() }, ctx.requestId, ctx.idempotencyKey, ctx.body.responsibilityReason));
+      return toSummary(after);
     });
     await this.idempotency.save({ scope, key: ctx.idempotencyKey, result, createdAtMs: now.getTime() });
     return result;

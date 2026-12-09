@@ -7,7 +7,7 @@ import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import type { UnifiedActorContext } from '../external-auth/external-auth.constants';
 import { SharedStaffAndEntrustAuthGuard } from '../external-auth/external-auth.guards';
-import { AcceptWorkOrderBodySchema, CompleteWorkOrderBodySchema, CreateWorkOrderBodySchema, ListWorkOrdersQuerySchema } from './work-order.schemas';
+import { AcceptWorkOrderBodySchema, CompleteWorkOrderBodySchema, CreateWorkOrderBodySchema, JudgeResponsibilityBodySchema, ListWorkOrdersQuerySchema } from './work-order.schemas';
 import { WorkOrderService, type WorkOrderActor } from './work-order.service';
 
 const PROJECT_SCOPE = { kind: 'PROJECT', from: 'params', key: 'projectId' } as const;
@@ -94,6 +94,19 @@ export class SharedWorkOrdersController {
     return this.service.completeWorkOrder({
       projectId, workOrderId, actor: toSharedActor(request),
       body: { ...CompleteWorkOrderBodySchema.parse(body) } as never,
+      idempotencyKey, requestId: resolveRequestId(request),
+    });
+  }
+
+  @Post(':workOrderId/responsibility')
+  @HttpCode(200)
+  @RequirePermission('repair:judge_responsibility')
+  @ProjectScopeSource(PROJECT_SCOPE)
+  async judge(@Req() request: FastifyRequest, @Param('projectId') projectId: string, @Param('workOrderId') workOrderId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(request.headers);
+    return this.service.judgeWorkOrder({
+      projectId, workOrderId, actor: toSharedActor(request),
+      body: JudgeResponsibilityBodySchema.parse(body),
       idempotencyKey, requestId: resolveRequestId(request),
     });
   }
