@@ -2,8 +2,9 @@ import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { checkoutApplicationSchema, checkoutInspectionSchema } from './checkout.schemas';
+import { checkoutApplicationSchema, checkoutInspectionSchema, checkoutSettlementSchema } from './checkout.schemas';
 import { CheckoutInspectionService } from './checkout-inspection.service';
+import { CheckoutSettlementService } from './checkout-settlement.service';
 import { CheckoutWriteService } from './checkout-write.service';
 
 const resolveRequestId = (req: AuthenticatedRequest): string => req.id || String(req.headers['x-request-id'] ?? 'req-local');
@@ -14,6 +15,7 @@ export class CheckoutWriteController {
   constructor(
     private readonly checkoutWriteService: CheckoutWriteService,
     private readonly checkoutInspectionService: CheckoutInspectionService,
+    private readonly checkoutSettlementService: CheckoutSettlementService,
   ) {}
 
   @Post('contracts/:contractId/checkouts')
@@ -38,6 +40,20 @@ export class CheckoutWriteController {
     return this.checkoutInspectionService.submitInspection(
       checkoutId,
       checkoutInspectionSchema.parse(body),
+      idempotencyKey,
+      req.actor,
+      resolveRequestId(req),
+    );
+  }
+
+  @Post('checkouts/:checkoutId/settlement')
+  @HttpCode(200)
+  @RequirePermission('checkout:settle')
+  async settleCheckout(@Req() req: AuthenticatedRequest, @Param('checkoutId') checkoutId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.checkoutSettlementService.createSettlement(
+      checkoutId,
+      checkoutSettlementSchema.parse(body),
       idempotencyKey,
       req.actor,
       resolveRequestId(req),

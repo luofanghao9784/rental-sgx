@@ -6,6 +6,7 @@ import { InMemoryIdempotencyStore, type IdempotencyStorePort } from '../common/c
 import { PrismaService } from '../common/prisma.service';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { CheckoutInspectionService } from './checkout-inspection.service';
+import { CheckoutSettlementService } from './checkout-settlement.service';
 import { CheckoutWriteController } from './checkout-write.controller';
 import { CHECKOUT_IDEMPOTENCY_STORE, CheckoutWriteService } from './checkout-write.service';
 
@@ -27,6 +28,7 @@ export class CheckoutModule {
         InternalAuthGuard,
         CheckoutWriteService,
         CheckoutInspectionService,
+        CheckoutSettlementService,
         FileAssetBindingService,
         { provide: CHECKOUT_IDEMPOTENCY_STORE, useValue: options.idempotencyStore ?? new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: clock },
