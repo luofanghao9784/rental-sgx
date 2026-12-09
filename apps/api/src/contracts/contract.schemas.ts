@@ -1,3 +1,4 @@
+import { parseIsoDateStrict } from '@sgx/domain-rules/leasing-rules';
 import { z } from 'zod';
 
 // RQ-006 §6.1：金额/比率一律十进制字符串，禁止 JSON number（浮点）、科学计数法与负号。
@@ -23,3 +24,24 @@ export const contractParamsUpdateBodySchema = z.object({
   expectedVersion: z.number().int().min(0).nullable(),
 }).strict();
 export type ContractParamsUpdateBody = z.infer<typeof contractParamsUpdateBodySchema>;
+
+// RQ-006 §6.1：签约日期必须为真实存在的 YYYY-MM-DD（用领域日期工具校验，禁止 JS Date 宽松解析）。
+const contractIsoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期必须为 YYYY-MM-DD').refine(
+  (value) => parseIsoDateStrict(value) !== null,
+  '日期必须为真实存在的日期',
+);
+
+export const contractLeaseModeSchema = z.enum(['INDIVIDUAL', 'ENTERPRISE']);
+
+export const createContractBodySchema = z.object({
+  roomId: z.string().uuid(),
+  tenantId: z.string().uuid(),
+  entrustPartyId: z.string().uuid().optional(),
+  signDate: contractIsoDateSchema,
+  leaseMode: contractLeaseModeSchema,
+  enterpriseName: z.string().trim().min(1).max(200).optional(),
+  paymentMethod: contractPaymentMethodSchema.optional(),
+  earnestApplied: z.boolean().optional(),
+  scanFileId: z.string().uuid().nullable().optional(),
+}).strict();
+export type CreateContractBody = z.infer<typeof createContractBodySchema>;

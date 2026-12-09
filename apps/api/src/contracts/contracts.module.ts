@@ -4,9 +4,11 @@ import { AuditLogWriter } from '../audit/audit-log.writer';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
 import { InMemoryIdempotencyStore } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
+import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { ContractController } from './contract.controller';
 import { ContractParamsService } from './contract-params.service';
 import { CONTRACT_IDEMPOTENCY_STORE, ContractParamsWriteService } from './contract-params-write.service';
+import { ContractWriteService } from './contract-write.service';
 
 export interface ContractsModuleOptions {
   clock?: ClockPort;
@@ -25,6 +27,8 @@ export class ContractsModule {
         AuditLogWriter,
         ContractParamsService,
         ContractParamsWriteService,
+        ContractWriteService,
+        FileAssetBindingService,
         { provide: CONTRACT_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
       ],
