@@ -1,9 +1,12 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { CLOCK_PORT, SystemClock, type ClockPort } from '@sgx/domain-rules/clock';
+import { AuditLogWriter } from '../audit/audit-log.writer';
 import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { InMemoryIdempotencyStore } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { PricingController } from './pricing.controller';
 import { PricingReadService } from './pricing-read.service';
+import { PRICING_IDEMPOTENCY_STORE, PricingRuleWriteService } from './pricing-rule-write.service';
 
 export interface PricingModuleOptions {
   clock?: ClockPort;
@@ -20,6 +23,9 @@ export class PricingModule {
         PrismaService,
         InternalAuthGuard,
         PricingReadService,
+        PricingRuleWriteService,
+        AuditLogWriter,
+        { provide: PRICING_IDEMPOTENCY_STORE, useValue: new InMemoryIdempotencyStore() },
         { provide: CLOCK_PORT, useValue: options.clock ?? new SystemClock() },
       ],
     };

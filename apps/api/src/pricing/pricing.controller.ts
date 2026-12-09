@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { InternalAuthGuard } from '../auth/internal-auth.guard';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
 import { ProjectScopeSource, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { PricingReadService } from './pricing-read.service';
-import { pricingRoomPreviewBodySchema, pricingRoomQuerySchema, pricingRuleListQuerySchema } from './pricing.schemas';
+import { PricingRuleWriteService } from './pricing-rule-write.service';
+import { pricingRoomPreviewBodySchema, pricingRoomQuerySchema, pricingRuleListQuerySchema, pricingRuleUpdateBodySchema } from './pricing.schemas';
 
 /** 只读预览不强制幂等键；若请求显式携带则按写接口同一规则校验长度与冲突，避免客户端把预览误当写接口传半截键。 */
 function validateOptionalIdempotencyKey(headers: Record<string, string | string[] | undefined>): void {
@@ -14,13 +15,25 @@ function validateOptionalIdempotencyKey(headers: Record<string, string | string[
 @Controller('api/v1')
 @UseGuards(InternalAuthGuard)
 export class PricingController {
-  constructor(private readonly pricingReadService: PricingReadService) {}
+  constructor(
+    private readonly pricingReadService: PricingReadService,
+    private readonly pricingRuleWriteService: PricingRuleWriteService,
+  ) {}
 
   @Get('projects/:projectId/pricing-rules')
   @RequirePermission('room:read')
   @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
   async getPricingRules(@Param('projectId') projectId: string, @Query() query: unknown) {
     return this.pricingReadService.getPricingRules(projectId, pricingRuleListQuerySchema.parse(query));
+  }
+
+  // RQ-003 §6.2：写接口强制 Idempotency-Key（≥16 字符）+ expectedVersion CAS + 同事务审计。
+  @Put('projects/:projectId/pricing-rules')
+  @RequirePermission('pricing:write')
+  @ProjectScopeSource({ kind: 'PROJECT', from: 'params', key: 'projectId' })
+  async updatePricingRule(@Req() req: AuthenticatedRequest, @Param('projectId') projectId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.pricingRuleWriteService.updatePricingRule(projectId, pricingRuleUpdateBodySchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 
   @Get('rooms/:roomId/pricing')
