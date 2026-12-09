@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { Bill, BillLine, Collection, Contract, Prisma } from '@prisma/client';
+import type { Bill, BillLine, BillWaiver, Collection, Contract, Prisma } from '@prisma/client';
 import { CLOCK_PORT, formatShanghaiDate, type ClockPort } from '@sgx/domain-rules/clock';
-import { toMoneyStr } from '@sgx/domain-rules/money';
+import { addMoney, compareMoney, isZeroMoney, subMoney, toMoneyStr } from '@sgx/domain-rules/money';
 import { AuditLogWriter, type AuditEventInput } from '../audit/audit-log.writer';
 import { decryptPii } from '../auth/auth-crypto';
 import { InMemoryIdempotencyStore, PG_ADVISORY_XACT_LOCK_SQL } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { PrismaService } from '../common/prisma.service';
 import { maskName } from '@sgx/domain-rules/masking';
-import { addMoney, compareMoney, isZeroMoney, subMoney } from '@sgx/domain-rules/money';
+import { BillingDomainError, accrueLateFeeLine, applyBillWaiver, calculateOverdueDays, isOverdueTerminable, type AccrueLateFeeResult, type BillLineItem } from '@sgx/domain-rules/billing-settlement';
 import { buildQuarterlyBillingSchedule, toShanghaiIsoDate } from './billing.periods';
-import type { CollectBillBody, GenerateBillsBody, SigningCollectionBody } from './billing.schemas';
+import type { AccrueLateFeeBody, CollectBillBody, GenerateBillsBody, SigningCollectionBody, WaiveBillBody } from './billing.schemas';
 
 export type BillingProjectScope = { readonly mode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS'; readonly projectIds: readonly string[] };
 
@@ -87,6 +87,42 @@ export interface CollectionSummaryView {
   readonly collectionChannel: 'CORPORATE_TRANSFER' | 'ONLINE_PAYMENT' | 'CORPORATE_QR';
   readonly receivedAmount: string;
   readonly outstandingAmount: string;
+  readonly status: Bill['status'];
+  readonly version: number;
+}
+
+export interface LateFeeContext {
+  readonly actor: BillingActor;
+  readonly body: AccrueLateFeeBody;
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+export interface LateFeeAccrueView {
+  readonly billId: string;
+  readonly overdueDays: number;
+  readonly accruedAmount: string;
+  readonly addedLine: boolean;
+  readonly receivableAmount: string;
+  readonly currentDebt: string;
+  readonly terminable: boolean;
+  readonly version: number;
+}
+
+export interface WaiveBillContext {
+  readonly actor: BillingActor;
+  readonly body: WaiveBillBody;
+  readonly idempotencyKey: string;
+  readonly requestId: string;
+}
+
+export interface BillWaiverView {
+  readonly waiverId: string;
+  readonly billId: string;
+  readonly amount: string;
+  readonly waivedAmount: string;
+  readonly remainingDebt: string;
+  readonly settled: boolean;
   readonly status: Bill['status'];
   readonly version: number;
 }
@@ -382,6 +418,152 @@ export class BillingService {
 
   private signingVersionConflict(): DomainHttpException {
     return new DomainHttpException(409, 'VERSION_CONFLICT', '合同或账单版本冲突，请刷新后重试');
+  }
+
+  async accrueLateFee(billId: string, ctx: LateFeeContext): Promise<LateFeeAccrueView> {
+    const bill = await this.requireBillInScope(billId, ctx.actor);
+    if (bill.version !== ctx.body.expectedVersion) throw this.billVersionConflict();
+    const contract = await this.requireContractById(bill.contractId);
+    const actorName = await this.resolveActorName(ctx.actor.actorId);
+    const asOfDate = ctx.body.asOfDate ?? toShanghaiIsoDate(this.clock.now());
+    const initial = this.accrue(bill, contract, await this.loadBillLineItems(billId), asOfDate);
+    if (initial.addedLine === null) return this.lateFeeView(bill, initial, false, bill.version);
+    return this.withAdvisoryLock('bill', billId, async (tx) => {
+      const current = await tx.bill.findUniqueOrThrow({ where: { id: billId } });
+      if (current.version !== ctx.body.expectedVersion) throw this.billVersionConflict();
+      const result = this.accrue(current, contract, await this.loadBillLineItems(billId, tx), asOfDate);
+      if (result.addedLine === null) return this.lateFeeView(current, result, false, current.version);
+      const line = result.addedLine;
+      await tx.billLine.create({
+        data: { id: line.id, projectId: current.projectId, billId, lineKind: 'LATE_FEE', label: line.label, amount: line.amount, accruedForDate: toIsoDate(asOfDate) },
+      });
+      const updated = await tx.bill.updateMany({
+        where: { id: billId, version: current.version },
+        data: { receivableAmount: result.receivableAmount, status: this.nextStatus(current, result.currentDebt), version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw this.billVersionConflict();
+      await this.audit.record(tx, {
+        actor: { actorType: 'INTERNAL_STAFF', actorId: ctx.actor.actorId, actorName, actorRoles: [...ctx.actor.roles] },
+        actionCode: 'bill:late_fee_accrue', resourceType: 'BILL', resourceId: billId,
+        projectId: current.projectId, roomId: current.roomId,
+        beforeSnapshot: { receivableAmount: toMoneyStr(current.receivableAmount), status: current.status },
+        afterSnapshot: { overdueDays: result.overdueDays, accruedAmount: result.accruedAmount, receivableAmount: result.receivableAmount, currentDebt: result.currentDebt, terminable: result.terminable, asOfDate },
+        money: { amountBefore: current.receivableAmount, amountAfter: result.receivableAmount },
+        requestId: ctx.requestId, idempotencyKey: ctx.idempotencyKey, outcome: 'SUCCESS',
+      });
+      return this.lateFeeView(current, result, true, current.version + 1);
+    });
+  }
+
+  async waiveBill(billId: string, ctx: WaiveBillContext): Promise<BillWaiverView> {
+    const bill = await this.requireBillInScope(billId, ctx.actor);
+    const amount = normalizeCollectionAmount(ctx.body.amount);
+    const scope = `bill:waive:${billId}`;
+    const replay = await this.idempotency.find<BillWaiverView>(scope, ctx.idempotencyKey);
+    if (replay) return replay.result;
+    const dbReplay = await this.prisma.billWaiver.findFirst({ where: { billId, idempotencyKey: ctx.idempotencyKey } });
+    if (dbReplay) {
+      if (compareMoney(dbReplay.amount, amount) !== 0) throw new DomainHttpException(409, 'CONFLICT', '同一幂等键携带了不同的减免内容');
+      return this.waiverView(dbReplay, bill);
+    }
+    const actorName = await this.resolveActorName(ctx.actor.actorId);
+    const now = this.clock.now();
+    const result = await this.withAdvisoryLock('bill', billId, async (tx) => {
+      const current = await tx.bill.findUniqueOrThrow({ where: { id: billId } });
+      if (current.version !== ctx.body.expectedVersion) throw this.billVersionConflict();
+      const currentDebt = subMoney(subMoney(current.receivableAmount, current.receivedAmount), current.waivedAmount);
+      const waiver = this.applyWaiver(current, amount);
+      const created = await tx.billWaiver.create({
+        data: {
+          id: randomUUID(), projectId: current.projectId, billId, amount: waiver.waivedDelta, reason: ctx.body.reason,
+          idempotencyKey: ctx.idempotencyKey, actorType: 'INTERNAL_STAFF', actorId: ctx.actor.actorId,
+          actorNameMasked: maskName(actorName), waivedAt: now,
+        },
+      });
+      const status = waiver.settled ? 'PAID' : this.nextStatus(current, waiver.remainingDebt);
+      const updated = await tx.bill.updateMany({
+        where: { id: billId, version: current.version },
+        data: { waivedAmount: waiver.nextWaivedAmount, status, version: { increment: 1 } },
+      });
+      if (updated.count !== 1) throw this.billVersionConflict();
+      await this.audit.record(tx, {
+        actor: { actorType: 'INTERNAL_STAFF', actorId: ctx.actor.actorId, actorName, actorRoles: [...ctx.actor.roles] },
+        actionCode: 'bill:waive', resourceType: 'BILL', resourceId: billId,
+        projectId: current.projectId, roomId: current.roomId,
+        beforeSnapshot: { receivableAmount: toMoneyStr(current.receivableAmount), receivedAmount: toMoneyStr(current.receivedAmount), waivedAmount: toMoneyStr(current.waivedAmount), status: current.status },
+        afterSnapshot: { waiverId: created.id, waivedAmount: waiver.nextWaivedAmount, remainingDebt: waiver.remainingDebt, settled: waiver.settled, status },
+        money: { amountBefore: currentDebt, amountAfter: waiver.remainingDebt },
+        requestId: ctx.requestId, idempotencyKey: ctx.idempotencyKey, outcome: 'SUCCESS', reason: ctx.body.reason,
+      });
+      return { waiverId: created.id, billId, amount: waiver.waivedDelta, waivedAmount: waiver.nextWaivedAmount, remainingDebt: waiver.remainingDebt, settled: waiver.settled, status, version: current.version + 1 } satisfies BillWaiverView;
+    });
+    await this.idempotency.save({ scope, key: ctx.idempotencyKey, result, createdAtMs: now.getTime() });
+    return result;
+  }
+
+  private accrue(bill: Bill, contract: Contract, lines: readonly BillLineItem[], asOfDate: string): AccrueLateFeeResult {
+    try {
+      const existing = lines.find((line) => line.lineKind === 'LATE_FEE' && line.accruedForDate === asOfDate);
+      if (existing) {
+        const receivableAmount = lines.reduce((acc, line) => addMoney(acc, line.amount), '0.00');
+        const debt = subMoney(subMoney(receivableAmount, bill.receivedAmount), bill.waivedAmount);
+        const overdueDays = calculateOverdueDays(toShanghaiIsoDate(bill.dueDate), asOfDate);
+        return { overdueDays, accruedAmount: existing.amount, addedLine: null, lines: [...lines], receivableAmount, currentDebt: compareMoney(debt, '0.00') < 0 ? '0.00' : debt, terminable: isOverdueTerminable(overdueDays) };
+      }
+      return accrueLateFeeLine({
+        lines, monthlyRent: contract.monthlyRent, dueDate: toShanghaiIsoDate(bill.dueDate), asOfDate,
+        receivedAmount: bill.receivedAmount, waivedAmount: bill.waivedAmount, terminated: bill.terminated,
+        terminatedAt: bill.terminatedAt ? formatShanghaiDate(bill.terminatedAt) : undefined, dailyRate: contract.overdueDailyRate, lineId: randomUUID(),
+      });
+    } catch (error) {
+      this.mapBillingError(error);
+    }
+  }
+
+  private applyWaiver(bill: Bill, amount: string): { waivedDelta: string; nextWaivedAmount: string; remainingDebt: string; settled: boolean } {
+    try {
+      return applyBillWaiver({ receivableAmount: bill.receivableAmount, receivedAmount: bill.receivedAmount, waivedAmount: bill.waivedAmount, waiveAmount: amount });
+    } catch (error) {
+      throw this.mapBillingError(error);
+    }
+  }
+
+  private mapBillingError(error: unknown): never {
+    if (error instanceof BillingDomainError) {
+      const message = error.message.includes(': ') ? error.message.slice(error.message.indexOf(': ') + 2) : error.message;
+      throw new DomainHttpException(400, error.code, message);
+    }
+    throw error;
+  }
+
+  private async requireContractById(contractId: string): Promise<Contract> {
+    const contract = await this.prisma.contract.findUnique({ where: { id: contractId } });
+    if (!contract) throw new DomainHttpException(404, 'CONTRACT_NOT_FOUND', '合同不存在');
+    return contract;
+  }
+
+  private async loadBillLineItems(billId: string, client: Prisma.TransactionClient | PrismaService = this.prisma): Promise<BillLineItem[]> {
+    const rows = await client.billLine.findMany({ where: { billId }, orderBy: { createdAt: 'asc' } });
+    return rows.map((row) => ({ id: row.id, lineKind: row.lineKind, label: row.label, amount: toMoneyStr(row.amount), accruedForDate: row.accruedForDate ? formatShanghaiDate(row.accruedForDate) : undefined }));
+  }
+
+  private lateFeeView(bill: Bill, result: AccrueLateFeeResult, addedLine: boolean, version: number): LateFeeAccrueView {
+    return { billId: bill.id, overdueDays: result.overdueDays, accruedAmount: result.accruedAmount, addedLine, receivableAmount: result.receivableAmount, currentDebt: result.currentDebt, terminable: result.terminable, version };
+  }
+
+  private waiverView(waiver: BillWaiver, bill: Bill): BillWaiverView {
+    const outstanding = subMoney(subMoney(bill.receivableAmount, bill.receivedAmount), bill.waivedAmount);
+    return { waiverId: waiver.id, billId: bill.id, amount: toMoneyStr(waiver.amount), waivedAmount: toMoneyStr(bill.waivedAmount), remainingDebt: compareMoney(outstanding, '0.00') < 0 ? '0.00' : outstanding, settled: isZeroMoney(outstanding), status: bill.status, version: bill.version };
+  }
+
+  private nextStatus(bill: Bill, outstandingDebt: string): Bill['status'] {
+    if (compareMoney(outstandingDebt, '0.00') <= 0) return 'PAID';
+    if (this.isOverdue(bill.dueDate, this.clock.now())) return 'OVERDUE';
+    return compareMoney(bill.receivedAmount, '0.00') > 0 ? 'PARTIAL' : 'UNPAID';
+  }
+
+  private billVersionConflict(): DomainHttpException {
+    return new DomainHttpException(409, 'VERSION_CONFLICT', '账单版本冲突，请刷新后重试');
   }
 
   private versionConflict(): DomainHttpException {

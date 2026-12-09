@@ -6,7 +6,7 @@ import { RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
 import { DomainHttpException } from '../common/http-envelope';
 import { UuidSchema } from '../files/files.schemas';
-import { CollectBillBodySchema, GenerateBillsBodySchema, SigningCollectionBodySchema } from './billing.schemas';
+import { AccrueLateFeeBodySchema, CollectBillBodySchema, GenerateBillsBodySchema, SigningCollectionBodySchema, WaiveBillBodySchema } from './billing.schemas';
 import { BillingService, type BillingActor } from './billing.service';
 
 function resolveRequestId(request: FastifyRequest): string {
@@ -62,6 +62,32 @@ export class InternalBillingController {
   collectBill(@Param('billId') billId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
     const payload = CollectBillBodySchema.parse(body);
     return this.billing.collectBill(UuidSchema.parse(billId), {
+      actor: requireBillingActor(request),
+      body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers),
+      requestId: resolveRequestId(request),
+    });
+  }
+
+  @Post('bills/:billId/late-fee/accrue')
+  @HttpCode(200)
+  @RequirePermission('billing:collect')
+  accrueLateFee(@Param('billId') billId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = AccrueLateFeeBodySchema.parse(body);
+    return this.billing.accrueLateFee(UuidSchema.parse(billId), {
+      actor: requireBillingActor(request),
+      body: payload,
+      idempotencyKey: extractIdempotencyKey(request.headers),
+      requestId: resolveRequestId(request),
+    });
+  }
+
+  @Post('bills/:billId/waivers')
+  @HttpCode(201)
+  @RequirePermission('billing:waive')
+  waiveBill(@Param('billId') billId: string, @Body() body: unknown, @Req() request: FastifyRequest) {
+    const payload = WaiveBillBodySchema.parse(body);
+    return this.billing.waiveBill(UuidSchema.parse(billId), {
       actor: requireBillingActor(request),
       body: payload,
       idempotencyKey: extractIdempotencyKey(request.headers),

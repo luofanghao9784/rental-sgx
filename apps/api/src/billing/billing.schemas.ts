@@ -81,3 +81,46 @@ export const GenerateBillsResponseSchema = z.object({
   generated: z.boolean(),
 });
 export type GenerateBillsResponse = z.infer<typeof GenerateBillsResponseSchema>;
+
+/** POST /api/v1/bills/:billId/late-fee/accrue 请求体（RQ-008 §6.1 #73）。 */
+export const AccrueLateFeeBodySchema = z
+  .object({
+    asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'asOfDate 必须为 YYYY-MM-DD').optional(),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict();
+export type AccrueLateFeeBody = z.infer<typeof AccrueLateFeeBodySchema>;
+
+export const LateFeeAccrueResponseSchema = z.object({
+  billId: z.string().uuid(),
+  overdueDays: z.number().int().nonnegative(),
+  accruedAmount: z.string().min(1),
+  addedLine: z.boolean(),
+  receivableAmount: z.string().min(1),
+  currentDebt: z.string().min(1),
+  terminable: z.boolean(),
+  version: z.number().int().nonnegative(),
+});
+export type LateFeeAccrueResponse = z.infer<typeof LateFeeAccrueResponseSchema>;
+
+/** POST /api/v1/bills/:billId/waivers 请求体（RQ-008 §6.1 #73）。 */
+export const WaiveBillBodySchema = z
+  .object({
+    amount: z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/, '金额必须为十进制字符串'),
+    reason: z.string().trim().min(1).max(500),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict();
+export type WaiveBillBody = z.infer<typeof WaiveBillBodySchema>;
+
+export const BillWaiverResponseSchema = z.object({
+  waiverId: z.string().uuid(),
+  billId: z.string().uuid(),
+  amount: z.string().min(1),
+  waivedAmount: z.string().min(1),
+  remainingDebt: z.string().min(1),
+  settled: z.boolean(),
+  status: z.enum(['UNPAID', 'PARTIAL', 'PAID', 'OVERDUE']),
+  version: z.number().int().nonnegative(),
+});
+export type BillWaiverResponse = z.infer<typeof BillWaiverResponseSchema>;
