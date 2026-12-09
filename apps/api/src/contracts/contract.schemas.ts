@@ -72,3 +72,12 @@ export const createContractBodySchema = z.object({
   scanFileId: z.string().uuid().nullable().optional(),
 }).strict();
 export type CreateContractBody = z.infer<typeof createContractBodySchema>;
+
+// RQ-006 §4.2/§6.1：生命周期 AMEND|RENEW|TERMINATE|RESCIND；RENEW 必带已生成续租子合同 id。
+export const contractLifecycleBodySchema = z.object({
+  action: z.enum(['AMEND', 'RENEW', 'TERMINATE', 'RESCIND']),
+  reason: z.string().trim().min(1).max(500),
+  targetContractId: z.string().uuid().optional(),
+  expectedVersion: z.number().int().min(0),
+}).strict();
+export type ContractLifecycleBody = z.infer<typeof contractLifecycleBodySchema>;

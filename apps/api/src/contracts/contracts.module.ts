@@ -13,6 +13,7 @@ import { ContractReadService } from './contract-read.service';
 import { ContractParamsService } from './contract-params.service';
 import { CONTRACT_IDEMPOTENCY_STORE, ContractParamsWriteService } from './contract-params-write.service';
 import { ContractWriteService } from './contract-write.service';
+import { ContractLifecycleService } from './contract-lifecycle.service';
 import { HousingFilingService } from './housing-filing.service';
 import { PoliceFilingService } from './police-filing.service';
 
@@ -35,6 +36,7 @@ export class ContractsModule {
         ContractReadService,
         ContractParamsWriteService,
         ContractWriteService,
+        ContractLifecycleService,
         HousingFilingService,
         PoliceFilingService,
         HousingFilingExportService,

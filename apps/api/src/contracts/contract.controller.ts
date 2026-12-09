@@ -5,7 +5,8 @@ import { extractIdempotencyKey } from '../common/concurrency';
 import { ContractParamsService, type ContractParamsPayload } from './contract-params.service';
 import { ContractParamsWriteService } from './contract-params-write.service';
 import { ContractWriteService } from './contract-write.service';
-import { contractIdSchema, contractParamsUpdateBodySchema, createContractBodySchema, housingFilingTransitionBodySchema, policeFilingUpdateBodySchema } from './contract.schemas';
+import { ContractLifecycleService } from './contract-lifecycle.service';
+import { contractIdSchema, contractLifecycleBodySchema, contractParamsUpdateBodySchema, createContractBodySchema, housingFilingTransitionBodySchema, policeFilingUpdateBodySchema } from './contract.schemas';
 import { HousingFilingService } from './housing-filing.service';
 import { PoliceFilingService } from './police-filing.service';
 
@@ -18,6 +19,7 @@ export class ContractController {
     private readonly contractWriteService: ContractWriteService,
     private readonly housingFilingService: HousingFilingService,
     private readonly policeFilingService: PoliceFilingService,
+    private readonly contractLifecycleService: ContractLifecycleService,
   ) {}
 
   // RQ-006 §6.1：最新合同参数配置与版本流水；contract:read + 项目范围守卫（跨项目统一 403 AUTH_FORBIDDEN）。
@@ -62,5 +64,13 @@ export class ContractController {
   async updatePoliceFiling(@Req() req: AuthenticatedRequest, @Param('contractId') contractId: string, @Body() body: unknown) {
     const idempotencyKey = extractIdempotencyKey(req.headers);
     return this.policeFilingService.updatePoliceFiling(contractIdSchema.parse(contractId), policeFilingUpdateBodySchema.parse(body), idempotencyKey, req.actor, req.id);
+  }
+  // RQ-006 §4.2/§5.2：生命周期 AMEND/RENEW/TERMINATE/RESCIND（合同级锁 + 幂等 + CAS + 同事务留痕/审计）。
+  @Post('contracts/:contractId/lifecycle')
+  @HttpCode(200)
+  @RequirePermission('contract:write')
+  async applyContractLifecycle(@Req() req: AuthenticatedRequest, @Param('contractId') contractId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.contractLifecycleService.applyLifecycle(contractIdSchema.parse(contractId), contractLifecycleBodySchema.parse(body), idempotencyKey, req.actor, req.id);
   }
 }
