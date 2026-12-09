@@ -24,7 +24,7 @@ export class NotificationModule {
   static forRoot(options: NotificationModuleOptions = {}): DynamicModule {
     const clock = options.clock ?? new SystemClock();
     const noopMeter: SmartMeterGatewayPort = {
-      readBalance: async (meterId) => ({ meterId, balanceYuan: '0.00', powerState: 'ON', readAtUtc: clock.now().toISOString() }),
+      readMeter: async (meterId) => ({ meterId, readingKwh: '0.0000', balanceYuan: '0.00', powerState: 'ON', readAtUtc: clock.now().toISOString(), source: 'SIMULATED_STUB' }),
       cutOffPower: async () => ({ powerState: 'OFF' }),
       restorePower: async () => ({ powerState: 'ON' }),
     };
