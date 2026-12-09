@@ -35,9 +35,9 @@ export class AuthService {
     return this.prisma.$transaction(async (tx) => { await tx.$executeRawUnsafe(PG_ADVISORY_XACT_LOCK_SQL, namespace, resourceId); return work(tx); });
   }
 
-  private buildProfile(staff: { id: string; nameCipher: string; dataScopeMode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS'; roleBindings: { roleCode: 'LEASING' | 'FINANCE' | 'BUSINESS_MANAGER' | 'REGIONAL_MANAGER' }[]; projectScopes: { projectId: string }[] }, sessionId: string): AuthProfilePayload {
+  private buildProfile(staff: { id: string; nameCipher: string; dataScopeMode: 'ALL_PROJECTS' | 'ASSIGNED_PROJECTS'; mustChangePassword: boolean; roleBindings: { roleCode: 'LEASING' | 'FINANCE' | 'BUSINESS_MANAGER' | 'REGIONAL_MANAGER' }[]; projectScopes: { projectId: string }[] }, sessionId: string): AuthProfilePayload {
     const projectIds = staff.projectScopes.map((p) => p.projectId), roles = staff.roleBindings.map((r) => r.roleCode);
-    return { memberId: staff.id, sessionId, displayName: maskName(decryptPii(staff.nameCipher)), accountStatus: 'ACTIVE', roles, projectId: projectIds[0] ?? null, projectName: null, projectScope: { mode: staff.dataScopeMode, projectIds }, permissions: permissionsForRoles(roles) };
+    return { memberId: staff.id, sessionId, displayName: maskName(decryptPii(staff.nameCipher)), accountStatus: 'ACTIVE', roles, projectId: projectIds[0] ?? null, projectName: null, projectScope: { mode: staff.dataScopeMode, projectIds }, permissions: permissionsForRoles(roles), mustChangePassword: staff.mustChangePassword };
   }
 
   private issueTokenPair(staffId: string, sessionId: string, tokenVersion: number, nowSec: number) {
@@ -56,7 +56,7 @@ export class AuthService {
     const now = this.clock.now(), sessionId = randomUUID();
     const { accessToken, refreshToken, accessTtl, refreshTtl } = this.issueTokenPair(staff.id, sessionId, staff.tokenVersion, Math.floor(now.getTime() / 1000));
     await this.prisma.staffSession.create({ data: { id: sessionId, staffId: staff.id, refreshTokenHash: sha256Hex(refreshToken), status: 'ACTIVE', issuedAt: now, expiresAt: new Date(now.getTime() + refreshTtl * 1000) } });
-    return { sessionId, accessToken, refreshToken, expiresInSeconds: accessTtl, profile: this.buildProfile(staff, sessionId) };
+    return { sessionId, accessToken, refreshToken, expiresInSeconds: accessTtl, mustChangePassword: staff.mustChangePassword, profile: this.buildProfile(staff, sessionId) };
   }
 
   async refresh(rawRefreshToken: string) {
@@ -94,6 +94,43 @@ export class AuthService {
     const staff = await this.prisma.staffAccount.findUnique({ where: { id: actor.staffId }, include: { roleBindings: true, projectScopes: true } });
     if (!staff || staff.status !== 'ACTIVE') throw new DomainHttpException(401, 'AUTH_SESSION_REVOKED', '会话已失效');
     return this.buildProfile(staff, actor.sessionId);
+  }
+
+  /**
+   * 自助修改密码（P-01 §4/§6.2/AC-8）：先校验当前密码与新密码策略，再在 advisory lock 事务内
+   * version CAS 更新密码并清除强制改密标记；同事务撤销该员工全部 `ACTIVE` 会话（`PASSWORD_CHANGED`）
+   * 并以新令牌对重建会话，写 `auth:password_change` 审计。响应即新会话，无需重新登录。
+   */
+  async changePassword(actor: InternalActorContext, input: { currentPassword: string; newPassword: string }, requestId: string): Promise<{ sessionId: string; accessToken: string; refreshToken: string; expiresInSeconds: number; mustChangePassword: false; profile: AuthProfilePayload }> {
+    const now = this.clock.now(), nowSec = Math.floor(now.getTime() / 1000);
+    return this.withAdvisoryLock('staff_account', actor.staffId, async (tx) => {
+      const staff = await tx.staffAccount.findUnique({ where: { id: actor.staffId }, include: { roleBindings: true, projectScopes: true } });
+      if (!staff || staff.status !== 'ACTIVE') throw new DomainHttpException(401, 'AUTH_SESSION_REVOKED', '会话已失效，请重新登录');
+      if (!verifyPassword(input.currentPassword, staff.passwordHash)) throw new DomainHttpException(400, 'AUTH_CURRENT_PASSWORD_INVALID', '当前密码不正确');
+      assertStaffPassword(input.newPassword, { username: staff.username, name: decryptPii(staff.nameCipher) });
+      if (verifyPassword(input.newPassword, staff.passwordHash)) throw new DomainHttpException(400, 'VALIDATION_ERROR', '新密码不得与当前密码相同', [{ field: 'newPassword' }]);
+      const nextVersion = staff.version + 1, nextTokenVersion = staff.tokenVersion + 1;
+      const updated = await tx.staffAccount.updateMany({ where: { id: staff.id, version: staff.version, tokenVersion: staff.tokenVersion }, data: { passwordHash: hashPassword(input.newPassword), mustChangePassword: false, tokenVersion: nextTokenVersion, version: nextVersion } });
+      if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '账号状态已变更，请重新登录后重试');
+      const revoked = await tx.staffSession.updateMany({ where: { staffId: staff.id, status: 'ACTIVE' }, data: { status: 'REVOKED', revokeReason: 'PASSWORD_CHANGED', revokedAt: now } });
+      const sessionId = randomUUID();
+      const { accessToken, refreshToken, accessTtl, refreshTtl } = this.issueTokenPair(staff.id, sessionId, nextTokenVersion, nowSec);
+      await tx.staffSession.create({ data: { id: sessionId, staffId: staff.id, refreshTokenHash: sha256Hex(refreshToken), status: 'ACTIVE', issuedAt: now, expiresAt: new Date(now.getTime() + refreshTtl * 1000) } });
+      await this.auditWriter.record(tx, {
+        actor: await this.auditActorSnapshot(tx, actor),
+        actionCode: 'auth:password_change',
+        resourceType: 'STAFF_ACCOUNT',
+        resourceId: staff.id,
+        projectId: null,
+        // 快照用 `mustChangePending` 而非 `mustChangePassword`：审计脱敏会按 `password` 后缀剥离凭据类键（P-03 §4.4），
+        // 直接写字段名会被 fail-closed 滤掉、丢失本次改密前后状态，故用语义等价且不命中凭据规则的键名。
+        beforeSnapshot: { version: staff.version, tokenVersion: staff.tokenVersion, mustChangePending: staff.mustChangePassword },
+        afterSnapshot: { version: nextVersion, tokenVersion: nextTokenVersion, mustChangePending: false, revokedSessionCount: revoked.count },
+        requestId,
+        outcome: 'SUCCESS',
+      });
+      return { sessionId, accessToken, refreshToken, expiresInSeconds: accessTtl, mustChangePassword: false as const, profile: this.buildProfile({ ...staff, mustChangePassword: false }, sessionId) };
+    });
   }
 
   private staffAccessSummary(staff: { id: string; nameCipher: string; status: StaffAccountStatus }, roles: InternalRoleCode[], projectScope: ProjectDataScope, version: number): StaffAccessSummary {
@@ -200,6 +237,7 @@ export class AuthService {
         phoneBlindIndex: phone.blindIndex,
         status: 'ACTIVE',
         dataScopeMode,
+        mustChangePassword: true,
         roleBindings: { create: roleCodes.map((roleCode) => ({ roleCode, createdBy: actor.staffId })) },
         ...(projectIds.length > 0 ? { projectScopes: { create: projectIds.map((projectId) => ({ projectId, createdBy: actor.staffId })) } } : {}),
       } });
@@ -247,7 +285,7 @@ export class AuthService {
       if (staff.version !== input.expectedVersion) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
       assertStaffPassword(input.newPassword, { username: staff.username, name: decryptPii(staff.nameCipher) });
       const nextVersion = staff.version + 1, nextTokenVersion = staff.tokenVersion + 1;
-      const updated = await tx.staffAccount.updateMany({ where: { id: staffId, version: input.expectedVersion }, data: { passwordHash: hashPassword(input.newPassword), tokenVersion: nextTokenVersion, version: nextVersion } });
+      const updated = await tx.staffAccount.updateMany({ where: { id: staffId, version: input.expectedVersion }, data: { passwordHash: hashPassword(input.newPassword), tokenVersion: nextTokenVersion, version: nextVersion, mustChangePassword: true } });
       if (updated.count !== 1) throw new DomainHttpException(409, 'CONFLICT', '员工账号版本冲突，请刷新后重试');
       const revoked = await tx.staffSession.updateMany({ where: { staffId, status: 'ACTIVE' }, data: { status: 'REVOKED', revokeReason: 'PASSWORD_RESET', revokedAt: now } });
       const result = { staffId, version: nextVersion, revokedSessionCount: revoked.count };

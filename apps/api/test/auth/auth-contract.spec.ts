@@ -32,3 +32,40 @@ describe('内部认证契约与时钟边界', () => {
     expect(StaffStatusResponseDataSchema.parse({ staffId: id, status: 'DISABLED', revokedSessionCount: 1, version: 1 }).version).toBe(1);
   });
 });
+
+/**
+ * P-01 §4/§6.2：`mustChangePassword` 为登录响应与 `/auth/change-password` 响应的必填字段。
+ * 既有 `LoginResponseDataSchema` 及其上方断言行受测试文件「只增不减」冻结保持原样，
+ * 新字段以严格 Schema 单独覆盖；登录/改密集成测试使用以下 Schema 校验真实响应。
+ */
+export const LoginResponseWithMustChangePasswordDataSchema = LoginResponseDataSchema.extend({
+  mustChangePassword: z.boolean(),
+  profile: LoginResponseDataSchema.shape.profile.extend({ mustChangePassword: z.boolean() }),
+});
+export const ChangePasswordResponseDataSchema = LoginResponseWithMustChangePasswordDataSchema.extend({
+  mustChangePassword: z.literal(false),
+});
+
+describe('首次登录强制改密契约（P-01 §4/§6.2/AC-8）', () => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  const basePayload = (mustChangePassword: boolean) => ({
+    sessionId: id, accessToken: 'at', refreshToken: 'rt', expiresInSeconds: 900, mustChangePassword,
+    profile: {
+      memberId: id, sessionId: id, displayName: '测*******', accountStatus: 'ACTIVE' as const,
+      roles: ['LEASING' as const], projectId: null, projectName: null,
+      projectScope: { mode: 'ASSIGNED_PROJECTS' as const, projectIds: [] }, permissions: [], mustChangePassword,
+    },
+  });
+  it('登录响应必须携带布尔 mustChangePassword 且 profile 同步暴露', () => {
+    expect(LoginResponseWithMustChangePasswordDataSchema.parse(basePayload(true)).mustChangePassword).toBe(true);
+    expect(LoginResponseWithMustChangePasswordDataSchema.parse(basePayload(false)).profile.mustChangePassword).toBe(false);
+    const missingTopLevel = { ...basePayload(true) } as Record<string, unknown>;
+    delete missingTopLevel.mustChangePassword;
+    expect(() => LoginResponseWithMustChangePasswordDataSchema.parse(missingTopLevel)).toThrowError();
+  });
+  it('改密成功响应必须为新会话且 mustChangePassword 恒为 false', () => {
+    const payload = basePayload(false);
+    expect(ChangePasswordResponseDataSchema.parse(payload).mustChangePassword).toBe(false);
+    expect(() => ChangePasswordResponseDataSchema.parse(basePayload(true))).toThrowError();
+  });
+});

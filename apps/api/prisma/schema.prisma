@@ -46,21 +46,22 @@ enum StaffSessionStatus {
 }
 
 model StaffAccount {
-  id              String             @id @default(uuid()) @db.Uuid
-  username        String             @unique
-  passwordHash    String             @map("password_hash")
-  nameCipher      String             @map("name_cipher")
-  nameBlindIndex  String             @map("name_blind_index")
-  phoneCipher     String             @map("phone_cipher")
-  phoneBlindIndex String             @unique @map("phone_blind_index")
-  status          StaffAccountStatus @default(ACTIVE)
-  dataScopeMode   DataScopeMode      @default(ASSIGNED_PROJECTS) @map("data_scope_mode")
-  tokenVersion    Int                @default(0) @map("token_version")
-  version         Int                @default(0)
-  disabledAt      DateTime?          @map("disabled_at") @db.Timestamptz
-  resignedAt      DateTime?          @map("resigned_at") @db.Timestamptz
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  id                 String             @id @default(uuid()) @db.Uuid
+  username           String             @unique
+  passwordHash       String             @map("password_hash")
+  nameCipher         String             @map("name_cipher")
+  nameBlindIndex     String             @map("name_blind_index")
+  phoneCipher        String             @map("phone_cipher")
+  phoneBlindIndex    String             @unique @map("phone_blind_index")
+  status             StaffAccountStatus @default(ACTIVE)
+  dataScopeMode      DataScopeMode      @default(ASSIGNED_PROJECTS) @map("data_scope_mode")
+  tokenVersion       Int                @default(0) @map("token_version")
+  version            Int                @default(0)
+  mustChangePassword Boolean            @default(false) @map("must_change_password")
+  disabledAt         DateTime?          @map("disabled_at") @db.Timestamptz
+  resignedAt         DateTime?          @map("resigned_at") @db.Timestamptz
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
   roleBindings  StaffRoleBinding[]
   projectScopes StaffProjectScope[]
