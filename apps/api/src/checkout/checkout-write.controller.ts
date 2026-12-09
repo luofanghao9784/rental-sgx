@@ -1,8 +1,9 @@
 import { Body, Controller, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { InternalAuthGuard, type AuthenticatedRequest } from '../auth/internal-auth.guard';
-import { RequirePermission } from '../auth/rbac.guards';
+import { RequireAnyPermission, RequirePermission } from '../auth/rbac.guards';
 import { extractIdempotencyKey } from '../common/concurrency';
-import { checkoutApplicationSchema, checkoutInspectionSchema, checkoutSettlementSchema } from './checkout.schemas';
+import { checkoutApplicationSchema, checkoutApprovalSchema, checkoutInspectionSchema, checkoutSettlementSchema } from './checkout.schemas';
+import { CheckoutApprovalService } from './checkout-approval.service';
 import { CheckoutInspectionService } from './checkout-inspection.service';
 import { CheckoutSettlementService } from './checkout-settlement.service';
 import { CheckoutWriteService } from './checkout-write.service';
@@ -16,6 +17,7 @@ export class CheckoutWriteController {
     private readonly checkoutWriteService: CheckoutWriteService,
     private readonly checkoutInspectionService: CheckoutInspectionService,
     private readonly checkoutSettlementService: CheckoutSettlementService,
+    private readonly checkoutApprovalService: CheckoutApprovalService,
   ) {}
 
   @Post('contracts/:contractId/checkouts')
@@ -40,6 +42,20 @@ export class CheckoutWriteController {
     return this.checkoutInspectionService.submitInspection(
       checkoutId,
       checkoutInspectionSchema.parse(body),
+      idempotencyKey,
+      req.actor,
+      resolveRequestId(req),
+    );
+  }
+
+  @Post('checkouts/:checkoutId/approvals')
+  @HttpCode(200)
+  @RequireAnyPermission('checkout:approve:node1', 'checkout:approve:node2', 'checkout:approve:node3', 'checkout:approve:node4')
+  async submitApproval(@Req() req: AuthenticatedRequest, @Param('checkoutId') checkoutId: string, @Body() body: unknown) {
+    const idempotencyKey = extractIdempotencyKey(req.headers);
+    return this.checkoutApprovalService.submitApproval(
+      checkoutId,
+      checkoutApprovalSchema.parse(body),
       idempotencyKey,
       req.actor,
       resolveRequestId(req),

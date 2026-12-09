@@ -53,3 +53,16 @@ export const checkoutSettlementSchema = z.object({
   expectedVersion: z.number().int().min(0),
 }).strict();
 export type CheckoutSettlementBody = z.infer<typeof checkoutSettlementSchema>;
+
+/** RQ-011 §6.1：四级审批操作契约（签批/驳回/重新提交）。 */
+export const CHECKOUT_APPROVAL_ACTIONS = ['APPROVE', 'REJECT', 'RESUBMIT'] as const;
+
+export const checkoutApprovalSchema = z
+  .object({
+    action: z.enum(CHECKOUT_APPROVAL_ACTIONS),
+    comment: z.string().trim().max(500).optional(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type CheckoutApprovalBody = z.infer<typeof checkoutApprovalSchema>;
