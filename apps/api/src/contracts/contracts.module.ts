@@ -6,6 +6,8 @@ import { InMemoryIdempotencyStore } from '../common/concurrency';
 import { PrismaService } from '../common/prisma.service';
 import { FileAssetBindingService } from '../files/file-asset-binding.service';
 import { ContractController } from './contract.controller';
+import { ContractReadController } from './contract-read.controller';
+import { ContractReadService } from './contract-read.service';
 import { ContractParamsService } from './contract-params.service';
 import { CONTRACT_IDEMPOTENCY_STORE, ContractParamsWriteService } from './contract-params-write.service';
 import { ContractWriteService } from './contract-write.service';
@@ -20,12 +22,13 @@ export class ContractsModule {
   static forRoot(options: ContractsModuleOptions = {}): DynamicModule {
     return {
       module: ContractsModule,
-      controllers: [ContractController],
+      controllers: [ContractController, ContractReadController],
       providers: [
         PrismaService,
         InternalAuthGuard,
         AuditLogWriter,
         ContractParamsService,
+        ContractReadService,
         ContractParamsWriteService,
         ContractWriteService,
         FileAssetBindingService,
