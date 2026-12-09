@@ -46,3 +46,10 @@ export const checkoutInspectionSchema = z
   .strict();
 
 export type CheckoutInspectionInput = z.infer<typeof checkoutInspectionSchema>;
+
+export const checkoutSettlementSchema = z.object({
+  exchangeServiceFee: z.string().trim().max(32).optional(),
+  confirmedDate: z.string().trim().refine(isNaturalDate).optional(),
+  expectedVersion: z.number().int().min(0),
+}).strict();
+export type CheckoutSettlementBody = z.infer<typeof checkoutSettlementSchema>;
