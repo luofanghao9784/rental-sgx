@@ -128,6 +128,7 @@ M1 全部内部业务需求（`#9`–`#21`）均以「内部员工已认证且�
   - **停用与离职即时失效**：员工状态转为 `DISABLED` 或 `RESIGNED` 时，在同一数据库事务中递增 `tokenVersion` 并批量撤销该员工全部 `ACTIVE` 会话；既有 Access Token 与 Refresh Token 零宽限立即失效（`401 AUTH_SESSION_REVOKED`）。
   - **刷新令牌单次轮换与重放撤销**：每次 `POST /api/v1/auth/refresh` 校验当前 `refreshTokenHash` 有效后轮换生成新令牌并记录 `previousTokenHash`；若已轮换的旧 Refresh Token 被重放，视为令牌泄漏，立即将所属会话置为 `REVOKED`（`revokeReason = 'REFRESH_REUSE_DETECTED'`）并返回 `401 AUTH_SESSION_REVOKED`。
 - **员工初始密码与重置密码策略（`STAFF_PASSWORD_POLICY`，配置化）**：长度 12–64 字符；至少包含大写字母、小写字母、数字、符号中的 3 类；不得包含用户名或姓名字面量；密码仅以 scrypt 慢哈希存储、不入日志不入审计；同一账号重置密码后旧密码立即失效。复杂度为兜底默认值，最终由 §8 `TBD-AUTH-05` 签字固化，测试断言读取配置常量而非写死字面量。
+- **首次登录强制改密（`mustChangePassword`，2026-12-09 拍板）**：管理员建档与管理员重置密码后，账号置 `mustChangePassword = true`；该员工登录后仅允许 `GET /api/v1/auth/me`、`POST /api/v1/auth/logout`、`POST /api/v1/auth/change-password`，其余受保护接口一律 `403 AUTH_PASSWORD_CHANGE_REQUIRED`。自助改密须校验当前密码（错误返回 `400 AUTH_CURRENT_PASSWORD_INVALID`），新密码满足 §4 策略且不得与当前密码相同；成功后同事务清标记、`tokenVersion + 1`、撤销全部 `ACTIVE` 会话（`revokeReason = 'PASSWORD_CHANGED'`）并签发新令牌对，旧令牌零宽限失效，同时写 `auth:password_change` 审计。测试环境一次性 seed 管理员不设该标记（仅用于验收）。
 - **未确认口径保护**：一人多角色权限合并（并集 vs 交集）、Token 具体有效期、密码复杂度与登录失败锁定阈值、MFA、多端并发会话上限、M1 是否强制启用 PG RLS 等均标「待确认」（见 §8），实现必须配置化预留，不得将猜测值写成硬断言。
 
 ## 5. 数据模型与状态机
@@ -137,12 +138,12 @@ M1 全部内部业务需求（`#9`–`#21`）均以「内部员工已认证且�
 
 | 模型 / 表名 | 核心字段与索引约束 | 用途与红线 |
 |---|---|---|
-| `StaffAccount` (`staff_accounts`) | `id` (UUID PK), `username` (UNIQUE), `passwordHash`, `nameCipher`, `nameBlindIndex`, `phoneCipher`, `phoneBlindIndex` (UNIQUE), `status` (`StaffAccountStatus`, 默认 `ACTIVE`), `dataScopeMode` (`DataScopeMode`, 默认 `ASSIGNED_PROJECTS`), `tokenVersion` (`Int @default(0)`), `version` (`Int @default(0)`), `disabledAt?`, `resignedAt?`, `createdAt`, `updatedAt` | 内部员工主表；密码存慢哈希绝不外泄；姓名/手机号加密+盲索引；假数据带「测试-勿用」前缀 |
+| `StaffAccount` (`staff_accounts`) | `id` (UUID PK), `username` (UNIQUE), `passwordHash`, `nameCipher`, `nameBlindIndex`, `phoneCipher`, `phoneBlindIndex` (UNIQUE), `status` (`StaffAccountStatus`, 默认 `ACTIVE`), `dataScopeMode` (`DataScopeMode`, 默认 `ASSIGNED_PROJECTS`), `tokenVersion` (`Int @default(0)`), `version` (`Int @default(0)`), `mustChangePassword` (`Boolean @default(false)`, `must_change_password`), `disabledAt?`, `resignedAt?`, `createdAt`, `updatedAt` | 内部员工主表；密码存慢哈希绝不外泄；姓名/手机号加密+盲索引；假数据带「测试-勿用」前缀 |
 | `StaffRoleBinding` (`staff_role_bindings`) | `id` (UUID PK), `staffId` (FK), `roleCode` (`InternalRoleCode`), `createdAt`, `createdBy`; `@@unique([staffId, roleCode])` | 员工与 4 类内部角色绑定表，结构支持未来一人多角色 |
 | `StaffProjectScope` (`staff_project_scopes`) | `id` (UUID PK), `staffId` (FK), `projectId` (UUID), `createdAt`, `createdBy`; `@@unique([staffId, projectId])`, `@@index([projectId])` | 项目级数据范围授权表，唯一业务范围维度为 `projectId` |
 | `StaffSession` (`staff_sessions`) | `id` (UUID PK, 即 `sessionId`), `staffId` (FK), `refreshTokenHash` (UNIQUE), `previousTokenHash?`, `status` (`StaffSessionStatus`, 默认 `ACTIVE`), `revokeReason?`, `issuedAt`, `expiresAt`, `revokedAt?`, `lastRefreshedAt?`; `@@index([staffId, status])` | 会话与刷新令牌撤销表；仅存 Refresh Token 的 SHA-256 哈希，不存明文 |
 
-- **本轮不新增列**：员工建档与重置密码复用既有 `passwordHash`、`tokenVersion`、`version` 字段，不新增 `mustChangePassword` / `passwordUpdatedAt`（是否强制首次改密见 TBD-AUTH-09）；测试环境种子账号与建档均使用「测试-勿用」前缀。
+- **本轮新增列（2026-12-09 拍板）**：`staff_accounts` 新增 `must_change_password`（`Boolean @default(false)`）；不新增 `passwordUpdatedAt`（改密时间以 `updated_at` 与 `auth:password_change` 审计为准）。测试环境种子账号与建档均使用「测试-勿用」前缀。
 - **并发写事务模式**：员工状态变更、角色绑定与项目范围调整均在单事务内执行 `SELECT pg_advisory_xact_lock(hashtext('staff_account'), hashtext($staffId))` → `where: { id: staffId, version: expectedVersion }` CAS 更新 →（停用/离职时同步 `tokenVersion + 1` 且撤销全部 `ACTIVE` 会话）→ 写入 `#52` 同事务审计与幂等记录。
 
 ### 5.2 状态机定义
@@ -164,16 +165,17 @@ M1 全部内部业务需求（`#9`–`#21`）均以「内部员工已认证且�
   - `apps/web/src/lib/api.ts` 在业务请求收到 `401` 时自动调用 `POST /api/v1/auth/refresh`（请求体 `{ refreshToken }`，不携带 `Idempotency-Key`），要求响应包含 `data.accessToken` 与 `data.refreshToken`，并在刷新返回 HTTP **`401`** 时自动清理本地会话；故刷新被拒（过期 / 撤销 / 停用离职）必须返回 HTTP `401`。
   - `apps/web/src/components/auth-provider.tsx` 调用 `GET /api/v1/auth/me` 并消费 `AuthProfile`（`memberId`、`displayName`、`projectId`、`projectName`、`permissions`），响应体须 100% 向下兼容并扩展角色与项目范围字段。
   - `apps/web/src/lib/api.ts` 在退出时设置 `clearOnRefreshRejection = false` 并保留现场直至 `/api/v1/auth/logout` 确认撤销；为避免网络重试死循环，`/api/v1/auth/logout` 须通过 `@AllowRevokedSession()` 保持天然幂等。
-  - **幂等键适用边界**：`/api/v1/auth/login`（前端 `skipAuth: true`）、`/api/v1/auth/refresh`、`/api/v1/auth/logout` 三个认证端点不要求 `Idempotency-Key`（与 `apps/web/src/lib/api.ts` 现有请求格式兼容）；员工状态变更、建档、重置密码、角色与项目范围等管理写接口（`/api/v1/staff/**`）一律强制校验 `Idempotency-Key >= 16` 字符；`GET /api/v1/staff` 为只读接口，不要求幂等键。
+  - **幂等键适用边界**：`/api/v1/auth/login`（前端 `skipAuth: true`）、`/api/v1/auth/refresh`、`/api/v1/auth/logout`、`/api/v1/auth/change-password` 四个认证端点不要求 `Idempotency-Key`（与 `apps/web/src/lib/api.ts` 现有请求格式兼容）；员工状态变更、建档、重置密码、角色与项目范围等管理写接口（`/api/v1/staff/**`）一律强制校验 `Idempotency-Key >= 16` 字符；`GET /api/v1/staff` 为只读接口，不要求幂等键。
 
 ### 6.2 核心 HTTP 接口清单
 
 | 方法与路径 | 鉴权与前置要求 | 请求体（Zod 校验） | 成功状态码与响应 `data` |
 |---|---|---|---|
-| `POST /api/v1/auth/login` | `@Public()`、`@HttpCode(200)` | `{ username: string, password: string }` | `200`: `{ sessionId, accessToken, refreshToken, expiresInSeconds, profile }` |
+| `POST /api/v1/auth/login` | `@Public()`、`@HttpCode(200)` | `{ username: string, password: string }` | `200`: `{ sessionId, accessToken, refreshToken, expiresInSeconds, mustChangePassword, profile }`（`mustChangePassword = true` 时除 `me`/`logout`/`change-password` 外接口一律 403） |
 | `POST /api/v1/auth/refresh` | `@Public()`、`@HttpCode(200)`（凭 Refresh Token） | `{ refreshToken: string }` | `200`: `{ accessToken, refreshToken, expiresInSeconds }` |
 | `POST /api/v1/auth/logout` | `InternalAuthGuard` + `@AllowRevokedSession()` + `@HttpCode(200)` | `{ refreshToken?: string }` | `200`: `{ revoked: true, sessionId }`（对已 `REVOKED` 同 `sid` 幂等返回 `200`） |
 | `GET /api/v1/auth/me` | `InternalAuthGuard` | 无 | `200`: `AuthProfilePayload`（见下） |
+| `POST /api/v1/auth/change-password` | `InternalAuthGuard` + `@HttpCode(200)`（`mustChangePassword` 期间唯一放行的写接口） | `{ currentPassword: string, newPassword: string }`（新密码满足 §4 策略且不得与当前密码相同） | `200`: `{ sessionId, accessToken, refreshToken, expiresInSeconds, mustChangePassword: false, profile }`（同事务 `tokenVersion + 1`、撤销全部 `ACTIVE` 会话 `revokeReason = 'PASSWORD_CHANGED'`、写 `auth:password_change` 审计） |
 | `PATCH /api/v1/staff/:staffId/status` | `InternalAuthGuard` + `staff:manage` + `Idempotency-Key >= 16` + 锁与 CAS | `{ status: 'ACTIVE' \| 'DISABLED' \| 'RESIGNED', reason: string, expectedVersion: number }` | `200`: `{ staffId, status, revokedSessionCount, version }` |
 | `POST /api/v1/staff` | `InternalAuthGuard` + `staff:manage` + `Idempotency-Key >= 16` + advisory lock 与唯一约束兜底 | `{ username, name, phone, initialPassword, roleCodes: InternalRoleCode[], dataScopeMode?: 'ALL_PROJECTS' \| 'ASSIGNED_PROJECTS', projectIds?: string[] }` | `201`: `{ staffId, username, displayName, phone, accountStatus: 'ACTIVE', roles, projectScope, version: 0 }`（姓名/手机号脱敏） |
 | `GET /api/v1/staff` | `InternalAuthGuard` + `staff:manage` | query `{ page?, pageSize?, status? }`（`page >= 1`、`pageSize 1..100`，默认 20） | `200`: `{ items: StaffSummary[], total, page, pageSize }`（按 `createdAt` 倒序；姓名/手机号脱敏；绝不返回 `passwordHash`/密文/盲索引） |
@@ -193,6 +195,7 @@ export interface AuthProfilePayload {
   projectName: string | null;
   projectScope: ProjectDataScope;
   permissions: string[];      // 仅含已固化为 ALLOW 的操作码集合
+  mustChangePassword: boolean;// 管理员建档/管理员重置后为 true，登录后必须先完成自助改密
 }
 ```
 
@@ -206,6 +209,8 @@ export interface AuthProfilePayload {
 | `401` | `AUTH_INVALID_CREDENTIALS` | `POST /api/v1/auth/login` 账号不存在或密码错误 | 统一提示，禁止区分账号不存在与密码错 |
 | `401` | `AUTH_ACCOUNT_INACTIVE` | 仅用于 `POST /api/v1/auth/login`：`DISABLED` 或 `RESIGNED` 账号尝试重新登录 | 禁止签发新令牌（已有会话刷新统一走 `AUTH_SESSION_REVOKED`） |
 | `403` | `AUTH_FORBIDDEN` | 无操作权限、无字段权限、跨项目越权、或外部只读主体写操作 | **禁止返回 `404` 泄露存在性、不返回数据、零写入** |
+| `403` | `AUTH_PASSWORD_CHANGE_REQUIRED` | 员工 `mustChangePassword = true` 时调用除 `/api/v1/auth/me`、`/api/v1/auth/logout`、`/api/v1/auth/change-password` 外的受保护接口 | 前端跳转 `/change-password`，不得清会话；改密前不返回业务数据 |
+| `400` | `AUTH_CURRENT_PASSWORD_INVALID` | `POST /api/v1/auth/change-password` 当前密码校验失败 | 统一提示「当前密码不正确」，不泄露其他信息 |
 | `403` | `APPROVAL_NOT_CURRENT_NODE` | 退租审批链非当前节点角色越权签审（`#79` 细化码） | 通过基础 RBAC 后由审批节点校验抛出 |
 | `400` | `IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_TOO_SHORT` | 管理写接口缺失 `Idempotency-Key` 或长度 `< 16` 字符 | 拒绝请求，不进入写事务 |
 | `400` | `VALIDATION_ERROR` | Zod 校验失败（含密码策略不满足、角色/项目范围非法） | 返回字段级 `details`，不得回显密码原文 |
@@ -231,6 +236,7 @@ export interface AuthProfilePayload {
 - [ ] **AC-5 字段权限、统一脱敏与写接口幂等（`#51`、`#82`、`#84`）**：员工姓名/手机号密文+盲索引落库，响应展示经 `@sgx/domain-rules/masking` 脱敏，掩码占位写回被 `masked-placeholder.ts` 拦截；无原件权限无法绕过字段拦截；管理写接口缺 `Idempotency-Key` 或 `< 16` 字符返回 `400`，同幂等键重放幂等，并发状态变更受 `pg_advisory_xact_lock` + version CAS 保护。
 - [ ] **AC-6 外部主体隔离与变异门槛（`#84`、`AGENTS.md`）**：`EXTERNAL_SUBJECT` 令牌访问内部接口返回 `401 AUTH_UNAUTHORIZED`；`CLIENT_READONLY` 在共享读接口仅允许 `VIEW`、调用任一写接口返回 `403 AUTH_FORBIDDEN`；认证与 RBAC 核心判定模块变异测试分数 ≥ 80%。
 - [ ] **AC-7 员工建档、列表与管理员重置密码（`#51`/`#288`）**：`REGIONAL_MANAGER` 可 `POST /api/v1/staff` 创建「测试-勿用」员工（指定角色与项目范围）并 `GET /api/v1/staff` 看到脱敏摘要；重复 `username`/`phone` 返回 `409 CONFLICT`，密码不满足 §4 策略返回 `400 VALIDATION_ERROR`，缺 `Idempotency-Key` 返回 `400 IDEMPOTENCY_KEY_*`；`LEASING`/`FINANCE`/`BUSINESS_MANAGER` 调用建档、列表、重置密码与状态变更统一 `403 AUTH_FORBIDDEN` 且零写入；`POST /api/v1/staff/:staffId/reset-password` 后该员工旧 Access/Refresh Token 立即 `401 AUTH_SESSION_REVOKED`、旧密码登录 `401 AUTH_INVALID_CREDENTIALS`、新密码可登录，且该动作写入 `staff:password_reset` 同事务审计；`PATCH /api/v1/staff/:staffId/status` 同样强制 `staff:manage`，`RESIGNED` 不可重置密码。
+- [ ] **AC-8 首次登录强制改密与自助改密（`#400`/`#401`/`#402`）**：`REGIONAL_MANAGER` 建档或重置密码后，员工用初始/重置密码登录得到 `mustChangePassword: true`；此时 `GET /api/v1/auth/me`、`POST /api/v1/auth/logout` 可用，其余受保护接口（如 `GET /api/v1/staff`）返回 `403 AUTH_PASSWORD_CHANGE_REQUIRED`；当前密码错误返回 `400 AUTH_CURRENT_PASSWORD_INVALID`；改密成功后旧 Access/Refresh Token 立即 `401 AUTH_SESSION_REVOKED`，新令牌可用且 `mustChangePassword = false`，审计写入 `auth:password_change`；管理员重置密码后再次强制改密。
 
 | 测试层级 | 建议路径 | 核心覆盖点 |
 |---|---|---|
@@ -240,6 +246,7 @@ export interface AuthProfilePayload {
 | 参数化矩阵测试 | `apps/api/test/auth/permission-matrix.spec.ts` | `it('角色×操作矩阵参数化')`、`it('跨项目 403 且不泄露')`、路由与矩阵覆盖完整性（含 `staff:manage` 四角色判定） |
 | 单元测试 | `apps/api/test/auth/staff-password-policy.spec.ts` | `STAFF_PASSWORD_POLICY` 长度/字符类/禁用用户名姓名/配置读取，边界 11/12/64/65 字符 |
 | 真 PG 集成测试 | `apps/api/test/auth/staff-admin.integration.spec.ts` | 建档唯一冲突、脱敏列表、重置后会话撤销与新密码登录、非管理员 403 零写入、幂等重放 |
+| 真 PG 集成测试 | `apps/api/test/auth/password-change.integration.spec.ts` | 强制改密期间接口收口、错误当前密码 400、改密后旧令牌 401 与新令牌可用、审计落库、管理员重置后再次强制 |
 | 契约测试 | `apps/api/test/auth/staff-admin-contract.spec.ts` | 建档/列表/重置 Zod 入参与响应信封兼容 |
 
 ## 8. 待确认项
@@ -256,7 +263,7 @@ export interface AuthProfilePayload {
 | `TBD-AUTH-06` | 单端互踢 vs 多端并发会话数上限 | `#51` | `staff_sessions` 支持多行并存，策略拍板后再挂接登录事务 |
 | `TBD-AUTH-07` | 各角色默认 `dataScopeMode`（`ALL_PROJECTS` vs `ASSIGNED_PROJECTS`）及是否需要楼栋/房间级子范围 | `#51`/`#84` | 默认 `ASSIGNED_PROJECTS` 最小权限，不提前引入子级授权表 |
 | `TBD-AUTH-08` | 退租审批链是否叠加金额分级阈值 | `#51`/`#18` | 按 `#79` 固定四级审批链执行，不引入未确认金额阈值 |
-| `TBD-AUTH-09` | 初始管理员账号初始化与首次改密交付方式 | `#51`/`#288` | 测试环境经一次性 seed 脚本创建「测试-勿用」前缀初始管理员（`REGIONAL_MANAGER` + `ALL_PROJECTS`），初始密码由部署 Secret 注入、严禁写入仓库/日志/PR；本轮不强制首次改密，正式环境初始化方式仍待拍板 |
+| `TBD-AUTH-09` | 初始管理员账号初始化与首次改密交付方式 | `#51`/`#288`/`#400` | 测试环境经一次性 seed 脚本创建「测试-勿用」前缀初始管理员（`REGIONAL_MANAGER` + `ALL_PROJECTS`），初始密码由部署 Secret 注入、严禁写入仓库/日志/PR；**2026-12-09 拍板：管理员建档与管理员重置密码后强制首次改密（`mustChangePassword`），测试环境 seed 管理员不强制**；正式环境初始管理员初始化方式仍待拍板 |
 | `TBD-AUTH-10` | 员工姓名/手机号静态加密算法与密钥管理（信封加密 vs KMS） | `#82` | 抽象 `PiiCryptoPort`，与 `#82` 统一收口 |
 
 ## 9. 影响面与回滚方案
@@ -270,11 +277,12 @@ export interface AuthProfilePayload {
 ### 9.2 实施拆分与回滚方案
 - **单 PR 拆分与合并前置依赖**：严格遵循「一个 PR 只做一件事、权限与数据迁移不混在同一 PR」，拆分为可独立回滚的 4 个 PR：① 认证 4 表 Prisma 迁移 PR；② 登录 / 刷新 / 登出与停用离职即时失效 PR；③ 权限矩阵、RBAC / 项目范围 Guard 与参数化测试 PR；④ 前端真实登录接入 PR。全部 PR 均不改动冻结路径；其中含真 PostgreSQL 集成测试的 PR（② 与 ③）显式依赖 `#53` 经负责人审批的 CI PostgreSQL 16 测试环境先行合入（与 `docs/specs/X-3-6-test-infrastructure.md` §9.1 合并顺序一致）。
 - **本轮增补拆分（`#288`）**：在既有 4 个 PR 之后追加：⑤ `apps/api` 员工建档 / 列表 / 管理员重置密码接口与 `staff:manage` 授权 PR；⑥ `apps/web` 登录页真实认证收口与忘记密码说明（#165）PR；⑦ `apps/web` `/settings/staff` 员工与权限页 PR；⑧ 测试环境真实登录部署 PR（API 镜像 + CloudBase PostgreSQL + `测试-勿用` 种子账号 + `NEXT_PUBLIC_PROTOTYPE_MODE=false`）。各 PR 仍不修改冻结路径；⑤ 依赖 ①–③ 与真 PG 测试环境。
+- **首次改密交付拆分（`#400`，2026-12-09 拍板）**：⑨ 本 Spec 增补 PR；⑩ `apps/api` 新增 `must_change_password` 迁移、登录/`/me` 返回标记、`POST /api/v1/auth/change-password` 与强制改密期间鉴权收口 PR；⑪ `apps/web` 强制改密页、登录后跳转与顶栏「修改密码」入口 PR；⑫ `apps/web` 真实模式隐藏原型控件与首屏 hydration 收口 PR。⑩ 依赖 ⑨ 合入；⑪ 依赖 ⑩ 的接口契约；⑫ 与 ⑪ 可并行但分开回滚。
 - **前端与测试环境回滚**：CloudBase 测试环境将 `NEXT_PUBLIC_PROTOTYPE_MODE` 切回 `true` 或回滚至上一云托管版本，即可立即恢复 M0 原型态，并执行冒烟校验（`/`、`/dashboard`、`/favicon.ico` 与 `X-Robots-Tag: noindex, nofollow`）。
 - **后端与数据库回滚**：认证与 RBAC 模块收口在 `apps/api/src/auth/`，可通过 revert 对应 PR 卸载模块与全局 Guard；新增 4 张表均为纯增量表、不修改存量业务表，回滚代码后保留空表无副作用，确需清理时通过独立迁移 PR 执行。
 
 ### 9.3 测试环境真实登录交付与回滚
 - **部署拓扑（`#288`）**：CloudBase 云托管同一环境内提供 web 与 api，拓扑由部署 PR 依据平台当前能力在「单镜像单服务（内置 PostgreSQL 16，仅测试环境）」与「双服务 `rental-sgx-api` + 外部/托管 PostgreSQL」之间选定，本 Spec 只约束验收口径：`/login` 真实账号密码可登录、`GET /api/v1/auth/me` 经 web rewrite 可达、原型模式开关可一键回滚；若采用双服务，web 需在运行期代理 `/api` 而不依赖构建期 `API_INTERNAL_URL` 求值。
 - **数据与凭据**：仅允许「测试-勿用」前缀假数据；初始管理员由一次性 seed 脚本创建（账号「测试-勿用·管理员」语义，`username` 为 ASCII，密码取部署 Secret，严禁写入仓库/日志/PR）；`DATABASE_URL`、`AUTH_JWT_SECRET`、`AUTH_PII_KEY` 等敏感配置全部走平台 Secret 或 CI Secrets；单镜像方案须 `--min-num 1 --max-num 1` 且每次发布以幂等 seed 重建测试数据。
-- **切换与验收**：`NEXT_PUBLIC_PROTOTYPE_MODE=false` 后 `/login` 显示账号密码表单；部署后冒烟覆盖 `/` → `/dashboard`、`/login`、`/api/v1/health`（经 web rewrite 验证 API 连通）与 `X-Robots-Tag: noindex, nofollow`，并用种子管理员完成一次真实登录与登出。
+- **切换与验收**：`NEXT_PUBLIC_PROTOTYPE_MODE=false` 后 `/login` 显示账号密码表单；部署后冒烟覆盖 `/` → `/dashboard`、`/login`、`/api/v1/health`（经 web rewrite 验证 API 连通）与 `X-Robots-Tag: noindex, nofollow`，并用种子管理员完成一次真实登录与登出；继续用管理员新建的「测试-勿用」员工完成一次首次登录强制改密（`/change-password`）后再进入工作台，验证自助改密链路。
 - **回滚**：将 `NEXT_PUBLIC_PROTOTYPE_MODE` 切回 `true` 并把 web 回滚到上一云托管版本即可恢复原型登录；API 服务可独立回滚上一版本；新增表均为纯增量表，回滚代码后保留空表无副作用。
