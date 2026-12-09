@@ -3,6 +3,7 @@ import {
   AcceptWorkOrderBodySchema,
   CompleteWorkOrderBodySchema,
   CreateWorkOrderBodySchema,
+  JudgeResponsibilityBodySchema,
   ListWorkOrdersQuerySchema,
 } from '../../src/work-order/work-order.schemas';
 
@@ -34,5 +35,14 @@ describe('报修工单 HTTP 契约（Zod，RQ-010 §6.1/§6.2）', () => {
     expect(ListWorkOrdersQuerySchema.safeParse({ status: 'CLOSED' }).success).toBe(false);
     expect(ListWorkOrdersQuerySchema.safeParse({ page: 0 }).success).toBe(false);
     expect(ListWorkOrdersQuerySchema.safeParse({ pageSize: 101 }).success).toBe(false);
+  });
+
+  it('责任方判定请求：责任类型二选一、原因必填、expectedVersion 非负整数、维修费为字符串金额', () => {
+    expect(JudgeResponsibilityBodySchema.parse({ responsibilityType: 'TENANT_LIABILITY', responsibilityReason: '测试-勿用-租客使用不当', expectedVersion: 1 })).toMatchObject({ responsibilityType: 'TENANT_LIABILITY', expectedVersion: 1 });
+    expect(JudgeResponsibilityBodySchema.parse({ responsibilityType: 'LANDLORD_LIABILITY', responsibilityReason: '测试-勿用-自然损耗', repairFeeAmount: '100.005', expectedVersion: 0 }).repairFeeAmount).toBe('100.005');
+    expect(JudgeResponsibilityBodySchema.safeParse({ responsibilityType: 'TENANT_LIABILITY', responsibilityReason: '', expectedVersion: 0 }).success).toBe(false);
+    expect(JudgeResponsibilityBodySchema.safeParse({ responsibilityType: 'OTHER', responsibilityReason: '原因', expectedVersion: 0 }).success).toBe(false);
+    expect(JudgeResponsibilityBodySchema.safeParse({ responsibilityType: 'TENANT_LIABILITY', responsibilityReason: '原因', expectedVersion: -1 }).success).toBe(false);
+    expect(JudgeResponsibilityBodySchema.safeParse({ responsibilityType: 'TENANT_LIABILITY', responsibilityReason: '原因', expectedVersion: 0, repairFeeAmount: 100 }).success).toBe(false);
   });
 });

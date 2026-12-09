@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DomainHttpException } from '../../src/common/http-envelope';
 import {
   assertJudgementAllowed,
+  assertJudgementConsistent,
   assertWorkOrderCompletable,
   assertWorkOrderTransition,
   formatWorkOrderNo,
@@ -57,5 +58,13 @@ describe('报修工单状态机（RQ-010 §5.2，纯逻辑单测）', () => {
     expect(formatWorkOrderNo(new Date('2026-12-08T03:00:00.000Z'), 'a1b2c3d4')).toBe('WO-20261208-A1B2C3D4');
     expect(formatWorkOrderNo(new Date('2026-12-08T17:30:00.000Z'), '00112233')).toBe('WO-20261209-00112233');
     expect(/^WO-\d{8}-[0-9A-F]{8}$/.test(formatWorkOrderNo(new Date('2026-12-08T03:00:00.000Z'), 'deadbeef'))).toBe(true);
+  });
+
+  it('已判定工单的重复判定：三元组一致视为幂等回放，任一项不一致 409 CONFLICT', () => {
+    const existing = { responsibilityType: 'TENANT_LIABILITY' as const, responsibilityReason: '测试-勿用-租客使用不当', repairFeeAmount: '100.00' };
+    expect(() => assertJudgementConsistent(existing, { ...existing })).not.toThrow();
+    expectDomainError(() => assertJudgementConsistent(existing, { ...existing, responsibilityReason: '测试-勿用-另一原因' }), 409, 'CONFLICT');
+    expectDomainError(() => assertJudgementConsistent(existing, { ...existing, repairFeeAmount: null }), 409, 'CONFLICT');
+    expectDomainError(() => assertJudgementConsistent(existing, { ...existing, responsibilityType: 'LANDLORD_LIABILITY' }), 409, 'CONFLICT');
   });
 });

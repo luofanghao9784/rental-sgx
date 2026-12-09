@@ -43,3 +43,20 @@ export function normalizeRepairFeeAmount(value: string | null | undefined): stri
 export function formatWorkOrderNo(now: Date, randomHex: string): string {
   return `WO-${formatShanghaiDate(now).replace(/-/g, '')}-${randomHex.toUpperCase()}`;
 }
+
+export interface JudgementSnapshot {
+  readonly responsibilityType: WorkOrderResponsibility;
+  readonly responsibilityReason: string;
+  readonly repairFeeAmount: string | null;
+}
+
+/** RQ-010 §5.2：已判定工单以「责任方 + 原因 + 维修费」三元组判重，一致视为幂等快照，不一致 409 CONFLICT。 */
+export function assertJudgementConsistent(existing: JudgementSnapshot, next: JudgementSnapshot): void {
+  if (
+    existing.responsibilityType !== next.responsibilityType ||
+    existing.responsibilityReason !== next.responsibilityReason ||
+    existing.repairFeeAmount !== next.repairFeeAmount
+  ) {
+    throw new DomainHttpException(409, 'CONFLICT', '责任方判定已存在且与本次判定不一致，不可改判');
+  }
+}
