@@ -14,7 +14,7 @@ import {
   assertWorkOrderTransition,
   formatWorkOrderNo,
 } from './work-order.state';
-import type { AcceptWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody } from './work-order.schemas';
+import type { AcceptWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, ListWorkOrdersQuery } from './work-order.schemas';
 
 export interface WorkOrderActor {
   readonly actorType: 'INTERNAL_STAFF' | 'EXTERNAL_SUBJECT';
@@ -38,6 +38,13 @@ export interface ChangeWorkOrderContext {
   readonly body: AcceptWorkOrderBody & CompleteWorkOrderBody;
   readonly idempotencyKey: string;
   readonly requestId: string;
+}
+
+export interface WorkOrderListResult {
+  readonly items: WorkOrderSummary[];
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
 }
 
 export interface WorkOrderSummary {
@@ -166,6 +173,21 @@ export class WorkOrderService {
     });
     await this.idempotency.save({ scope, key: ctx.idempotencyKey, result, createdAtMs: now.getTime() });
     return result;
+  }
+
+  async getWorkOrder(projectId: string, workOrderId: string): Promise<WorkOrderSummary> {
+    const order = await this.prisma.workOrder.findFirst({ where: { id: workOrderId, projectId } });
+    if (!order) throw new DomainHttpException(404, 'WORK_ORDER_NOT_FOUND', '工单不存在');
+    return toSummary(order);
+  }
+
+  async listWorkOrders(projectId: string, query: ListWorkOrdersQuery): Promise<WorkOrderListResult> {
+    const where: Prisma.WorkOrderWhereInput = { projectId, ...(query.status ? { status: query.status } : {}) };
+    const [orders, total] = await this.prisma.$transaction([
+      this.prisma.workOrder.findMany({ where, orderBy: { submittedAt: 'desc' }, skip: (query.page - 1) * query.pageSize, take: query.pageSize }),
+      this.prisma.workOrder.count({ where }),
+    ]);
+    return { items: orders.map(toSummary), total, page: query.page, pageSize: query.pageSize };
   }
 
   private async requireScopedOrder(tx: Prisma.TransactionClient, projectId: string, workOrderId: string): Promise<WorkOrder> {
